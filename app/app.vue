@@ -1,13 +1,16 @@
 <template>
-  <div>
-    <h1 style="text-align: center; color: white;">Chess Pro - Debug Mode</h1>
-    <!-- ClientOnly es vital para que Three.js no choque con el servidor -->
-    <ClientOnly>
-      <TableroJuego />
-    </ClientOnly>
-  </div>
+  <main>
+    <TableroJuego />
+  </main>
 </template>
 
 <style>
-body { background: #1a1a1a; margin: 0; }
+@import url('https://fonts.googleapis.com/css2?family=MedievalSharp&display=swap');
+
+body, html {
+  margin: 0; padding: 0;
+  background: #000;
+  overflow: hidden;
+  font-family: 'MedievalSharp', cursive;
+}
 </style>
