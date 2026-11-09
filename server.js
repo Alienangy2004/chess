@@ -51,13 +51,21 @@ io.on('connection', (socket) => {
       oponente.join(salaId);
       socket.join(salaId);
 
-      // Decidir colores aleatoriamente
+      // Decidir colores aleatoriamente y notificar a cada jugador su color real
       const blanco = Math.random() > 0.5 ? oponente.id : socket.id;
-      
-      io.to(salaId).emit('partida_encontrada', {
+      const datosComunes = {
         salaId,
         blancas: blanco === oponente.id ? oponente.usuario : socket.usuario,
-        negras: blanco === socket.id ? oponente.usuario : socket.usuario,
+        negras: blanco === socket.id ? oponente.usuario : socket.usuario
+      };
+
+      oponente.emit('partida_encontrada', {
+        ...datosComunes,
+        tuColor: oponente.id === blanco ? 'w' : 'b'
+      });
+
+      socket.emit('partida_encontrada', {
+        ...datosComunes,
         tuColor: socket.id === blanco ? 'w' : 'b'
       });
 
