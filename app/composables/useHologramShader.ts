@@ -1,4 +1,6 @@
 // app/composables/useHologramShader.ts
+// Shader GLSL holográfico con Fresnel, scanlines animadas y selección luminosa.
+
 import * as THREE from 'three'
 
 export function useHologramShader() {
@@ -27,25 +29,38 @@ export function useHologramShader() {
     varying vec3 vWorldPosition;
 
     void main() {
-      // Efecto Fresnel para contornos brillantes
       vec3 viewDirection = normalize(cameraPosition - vWorldPosition);
       float fresnel = pow(1.0 - abs(dot(viewDirection, vNormal)), 2.2);
-
-      // Líneas de escaneo horizontales (Scanlines) y rejilla fina
-      float scanline = sin(vWorldPosition.y * 4.0 - uTime * 4.5) * 0.5 + 0.5;
-      float fineGrid = sin(vWorldPosition.x * 8.0) * 0.15 + 0.85;
+      float scanline = sin(vWorldPosition.y * 14.0 - uTime * 4.5) * 0.5 + 0.5;
+      float fineGrid = sin(vWorldPosition.x * 16.0) * 0.15 + 0.85;
 
       vec3 baseColor = uColor;
       if (uSelected > 0.5) {
-        baseColor = vec3(0.0, 1.0, 0.65); // Brillo verde cian al seleccionar pieza
+        baseColor = vec3(0.05, 1.0, 0.72);
       }
 
-      vec3 finalColor = baseColor + (fresnel * 0.85) + (scanline * 0.25 * baseColor);
-      float alpha = clamp(0.48 + fresnel * 0.45 + (scanline * 0.15) * fineGrid, 0.38, 0.94);
+      vec3 finalColor = baseColor * 0.85 + (fresnel * 0.95) + (scanline * 0.25 * baseColor);
+      float alpha = clamp(0.45 + fresnel * 0.48 + (scanline * 0.14) * fineGrid, 0.36, 0.95);
 
       gl_FragColor = vec4(finalColor, alpha);
     }
   `
+
+  function createHologramMaterial(colorHex: number, isSelected = false): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      vertexShader,
+      fragmentShader,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uColor: { value: new THREE.Color(colorHex) },
+        uTime: uniformTime,
+        uSelected: { value: isSelected ? 1.0 : 0.0 }
+      }
+    })
+  }
 
   function createPieceMaterial(
     isWhite: boolean,
@@ -62,20 +77,7 @@ export function useHologramShader() {
         emissiveIntensity: isSelected ? 0.45 : 0
       })
     }
-
-    return new THREE.ShaderMaterial({
-      vertexShader,
-      fragmentShader,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      uniforms: {
-        uColor: { value: new THREE.Color(isWhite ? 0x38bdf8 : 0xc084fc) },
-        uTime: uniformTime,
-        uSelected: { value: isSelected ? 1.0 : 0.0 }
-      }
-    })
+    return createHologramMaterial(isWhite ? 0x38bdf8 : 0xc084fc, isSelected)
   }
 
   function updateHologramTime(deltaSeconds: number) {
@@ -83,6 +85,7 @@ export function useHologramShader() {
   }
 
   return {
+    createHologramMaterial,
     createPieceMaterial,
     updateHologramTime
   }

@@ -1,26 +1,19 @@
 // server/api/historial.js
-import mongoose from 'mongoose';
+// GET /api/historial — Compatible hacia atrás; delega al modelo real de partidas en MongoDB.
 
-const PartidaSchema = new mongoose.Schema({
-  jugadorBlanco: String,
-  jugadorNegro: String,
-  resultado: String,
-  ritmo: String,
-  movimientos: Array,
-  fecha: { type: Date, default: Date.now }
-});
-
-const Partida = mongoose.models.Partida || mongoose.model('Partida', PartidaSchema);
+import { ensureDbConnection } from '../utils/db.ts'
+import { GameModel } from '../utils/models.ts'
 
 export default defineEventHandler(async () => {
-  if (mongoose.connection.readyState === 0 && process.env.MONGODB_URI) {
-    await mongoose.connect(process.env.MONGODB_URI);
+  const connected = await ensureDbConnection()
+  if (!connected) {
+    return { status: 'offline', partidas: [] }
   }
 
   try {
-    const partidas = await Partida.find().sort({ fecha: -1 }).limit(20);
-    return { status: 'success', partidas };
-  } catch (error) {
-    return { status: 'error', partidas: [] };
+    const partidas = await GameModel.find().sort({ fecha: -1 }).limit(20).lean()
+    return { status: 'success', partidas }
+  } catch {
+    return { status: 'error', partidas: [] }
   }
-});
+})

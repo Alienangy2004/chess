@@ -1,1085 +1,1178 @@
 <!-- app/components/TableroJuego.vue -->
+<!-- Orquestador modular del tablero 3D que coordina los 15 managers y subcomponentes UI -->
 <template>
-  <div class="chess-universe" :style="backgroundStyle">
-    <!-- MODAL DEL MENÚ PRINCIPAL (RESTAURADO) -->
-    <div v-if="showMainMenu" class="menu-overlay">
-      <div class="menu-card">
-        <div class="guest-box">
-          <p class="guest-title">
-            {{ userName ? `Jugando como: ${userName}` : 'Estás jugando como Invitado Anónimo.' }}
-          </p>
-          <button class="btn-auth" @click="handleAuthPrompt">
-            {{ userName ? 'Cambiar Usuario' : 'Iniciar Sesión / Registrarse' }}
-          </button>
-        </div>
-
-        <hr class="menu-divider" />
-
-        <div class="menu-field">
-          <label>Modalidad de Juego:</label>
-          <select v-model.number="selectedTimeControl" class="menu-select">
-            <option :value="600">10 Minutos Totales (Estándar)</option>
-            <option :value="300">5 Minutos Totales (Blitz)</option>
-            <option :value="180">3 Minutos Totales (Bullet)</option>
-            <option :value="900">15 Minutos Totales (Rápido)</option>
-          </select>
-        </div>
-
-        <div class="menu-field">
-          <label>Clima Exterior (Castillo):</label>
-          <select v-model="selectedWeather" class="menu-select" @change="updateWeatherParticles">
-            <option value="snow">Tormenta de Nieve (Hogwarts)</option>
-            <option value="rain">Lluvia Nocturna</option>
-            <option value="clear">Cielo Despejado Mágico</option>
-          </select>
-        </div>
-
-        <div class="menu-field">
-          <label>Ciclo Horario:</label>
-          <select v-model="selectedTimeOfDay" class="menu-select" @change="updateLightingCycle">
-            <option value="midnight">Medianoche Lúgubre</option>
-            <option value="sunset">Atardecer Dorado</option>
-            <option value="daylight">Mediodía Soleado</option>
-          </select>
-        </div>
-
-        <div class="menu-field">
-          <label>Escenario de Fondo:</label>
-          <select v-model="selectedBg" class="menu-select">
-            <option value="/gran_comedor.webp">Gran Comedor (Hogwarts)</option>
-            <option value="/castillo.webp">Castillo Nocturno</option>
-            <option value="/casa_de_hagrid.webp">Cabaña de Hagrid</option>
-            <option value="stars">Espacio Estrellado</option>
-          </select>
-        </div>
-
-        <div class="menu-buttons">
-          <button class="mode-btn btn-bot" @click="startGameMode('bot')">
-            Jugar vs Bot IA (Stockfish)
-          </button>
-
-          <button class="mode-btn btn-online" @click="startGameMode('online')">
-            Buscar Partida Online (Socket.io)
-          </button>
-
-          <button class="mode-btn btn-puzzle" @click="startGameMode('puzzle')">
-            Resolver Puzzles Históricos
-          </button>
-
-          <button class="mode-btn btn-local" @click="startGameMode('local')">
-            Duelo Local (2 Jugadores)
-          </button>
-        </div>
-
-        <div class="spectate-row">
-          <input
-            v-model="roomCode"
-            type="text"
-            placeholder="Código de sala online..."
-            class="room-input"
-          />
-          <button class="btn-spectate" @click="spectateRoom">
-            Observar Partida
-          </button>
-        </div>
+  <div ref="rootContainer" class="chess-universe" :style="backgroundStyle">
+    <!-- BARRA DE PROGRESO DE CARGA DE MODELOS 3D -->
+    <div v-if="modelLoadProgress < 100" class="loading-pill">
+      <span>⚡ Cargando piezas 3D ({{ modelLoadProgress }}%)...</span>
+      <div class="loading-track">
+        <div class="loading-fill" :style="{ width: `${modelLoadProgress}%` }"></div>
       </div>
     </div>
 
-    <!-- BARRA SUPERIOR DE JUEGO -->
-    <header class="top-bar">
-      <div class="brand">
-        <span class="bolt">⚡</span>
-        <h1>AJEDREZ 3D INTERACTIVO</h1>
-        <span class="turn-pill" :class="currentTurnColor === 'w' ? 'white-turn' : 'black-turn'">
-          Turno: {{ currentTurnColor === 'w' ? 'BLANCAS' : 'NEGRAS' }}
-        </span>
-        <span class="mode-tag">{{ activeModeLabel }}</span>
+    <!-- TOASTS CENTRALIZADOS DE ERRORES Y NOTIFICACIONES -->
+    <div class="toast-stack" aria-live="polite">
+      <div v-for="t in toasts" :key="t.id" class="toast" :class="t.severity">
+        <strong>{{ t.source }}:</strong> {{ t.message }}
       </div>
-
-      <div class="actions">
-        <button class="btn btn-menu" @click="showMainMenu = true">
-          🏠 Menú
-        </button>
-
-        <select v-model="selectedBg" class="bg-selector">
-          <option value="/gran_comedor.webp">🏰 Gran Comedor</option>
-          <option value="/castillo.webp">🌙 Castillo</option>
-          <option value="/casa_de_hagrid.webp">🎃 Hagrid</option>
-          <option value="stars">🌌 Estrellas</option>
-        </select>
-
-        <button class="btn" :class="{ active: isCameraActive }" @click="toggleCamera">
-          ✋ {{ isCameraActive ? 'Apagar Manos (PC)' : 'Activar Manos (PC)' }}
-        </button>
-
-        <button class="btn" @click="rotatePiecesFacingOffset">
-          🔄 Invertir Giro Piezas
-        </button>
-
-        <button class="btn" :class="{ active: showScoresheet }" @click="showScoresheet = !showScoresheet">
-          📋 Planilla Torneo
-        </button>
-
-        <button class="btn btn-danger" @click="resetGame">
-          🔄 Reiniciar
-        </button>
-      </div>
-    </header>
-
-    <!-- BANNER DE RELOJES Y VOZ DEL SISTEMA -->
-    <div class="clock-banner">
-      <span>Blanco: <strong>{{ whiteTime }}s</strong></span>
-      <span class="voice-status">{{ systemAnnouncement }}</span>
-      <span>Negro: <strong>{{ blackTime }}s</strong></span>
     </div>
 
-    <!-- PLANILLA OFICIAL DE TORNEO DE AJEDREZ -->
-    <aside v-if="showScoresheet && !showMainMenu" class="tournament-sheet">
-      <div class="sheet-header">
-        <h2>I TORNEO DE AJEDREZ 3D</h2>
-        <div class="sheet-meta">
-          <div><strong>Modalidad:</strong> {{ activeModeLabel }}</div>
-          <div><strong>Fecha:</strong> {{ currentDate }}</div>
-          <div><strong>Blanca:</strong> {{ userName || 'Invitado' }}</div>
-          <div><strong>Negra:</strong> {{ gameMode === 'bot' ? 'Stockfish IA' : 'Oponente' }}</div>
-        </div>
-        <div class="sheet-result">
-          <span>Resultado:</span>
-          <label><input type="checkbox" :checked="winner === 'Blancas'" disabled /> Blancas</label>
-          <label><input type="checkbox" :checked="winner === 'Negras'" disabled /> Negras</label>
-          <label><input type="checkbox" :checked="winner === 'Tablas'" disabled /> Tablas</label>
-        </div>
-      </div>
+    <!-- MENÚ PRINCIPAL -->
+    <MainMenuModal
+      v-if="showMainMenu"
+      :user="currentUser"
+      :stats="statsSnapshot"
+      :settings="settingsState"
+      :engine-name="engineName"
+      :can-resume="hasStartedAnyMatch"
+      @start-bot="handleStartBot"
+      @start-local="handleStartLocal"
+      @open-multiplayer="openMultiplayerModal"
+      @open-trainer="openTrainerModal"
+      @open-profile="openProfileModal"
+      @open-settings="showSettingsModal = true"
+      @open-auth="showAuthModal = true"
+      @logout="handleLogout"
+      @update-settings="applySettingsPatch"
+      @close="showMainMenu = false"
+    />
 
-      <div class="sheet-table-wrapper">
-        <table class="sheet-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Blanca</th>
-              <th>Negra</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in formattedMoveRows" :key="row.moveNumber">
-              <td class="move-num">{{ row.moveNumber }}</td>
-              <td class="move-cell">{{ row.white }}</td>
-              <td class="move-cell">{{ row.black }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </aside>
+    <!-- BARRA SUPERIOR HUD -->
+    <GameHudTopBar
+      v-if="!showMainMenu"
+      :turn="gameState.status.turn"
+      :in-check="gameState.status.inCheck"
+      :is-game-over="gameState.status.isGameOver"
+      :mode-label="activeModeLabel"
+      :ai-thinking="gameState.aiThinking"
+      :camera-preset="settingsState.cameraPreset"
+      :is-camera-active="isCameraActive"
+      :is-ar-supported="isArSupported"
+      :is-ar-active="isArActive"
+      :is-tabletop-fallback="isTabletopFallback"
+      :show-analysis="showAnalysisPanel"
+      :show-scoresheet="showScoresheet"
+      :muted="settingsState.muted"
+      @open-menu="showMainMenu = true"
+      @camera-preset="setCameraPreset"
+      @reset-camera="resetCamera"
+      @flip-board="flipBoard"
+      @toggle-hands="toggleHandCamera"
+      @toggle-ar="toggleAr"
+      @toggle-analysis="toggleAnalysisPanel"
+      @open-trainer="openTrainerModal"
+      @open-multiplayer="openMultiplayerModal"
+      @open-profile="openProfileModal"
+      @toggle-scoresheet="showScoresheet = !showScoresheet"
+      @toggle-mute="toggleMute"
+      @open-settings="showSettingsModal = true"
+    />
 
-    <!-- HUD DE CÁMARA Y ESQUELETO DE 21 PUNTOS -->
-    <aside v-show="isCameraActive" class="hand-hud">
-      <div class="video-wrapper">
-        <video ref="webcamVideo" playsinline muted class="webcam-video"></video>
-        <canvas ref="skeletonCanvas" width="320" height="240" class="skeleton-canvas"></canvas>
+    <!-- BANNER DE RELOJES Y ESTADO -->
+    <div v-if="!showMainMenu" class="clock-banner">
+      <div class="clock-side" :class="{ active: gameState.status.turn === 'w' && !gameState.status.isGameOver }">
+        <span>♔ {{ gameState.whitePlayerName }}</span>
+        <strong>{{ formatClock(gameState.whiteTimeSeconds) }}</strong>
       </div>
-      <div class="hud-info">
-        <p><strong>Gesto:</strong> <span class="badge-gesture">{{ gestureLabel }}</span></p>
-        <p><strong>Casilla:</strong> <span class="gold-text">{{ hoveredSquare?.toUpperCase() || '-' }}</span></p>
-        <p class="help-tip">
-          ☝️ <strong>Índice:</strong> Levanta la pieza<br />
-          ✊ <strong>Cerrar mano:</strong> Selecciona y arrastra<br />
-          🖐️ <strong>Abrir mano:</strong> Suelta la pieza
-        </p>
+      <span class="status-text">{{ gameState.announcement }}</span>
+      <div class="clock-side" :class="{ active: gameState.status.turn === 'b' && !gameState.status.isGameOver }">
+        <span>♚ {{ gameState.blackPlayerName }}</span>
+        <strong>{{ formatClock(gameState.blackTimeSeconds) }}</strong>
       </div>
-    </aside>
+    </div>
 
-    <!-- CURSOR VIRTUAL DE LA MANO -->
+    <!-- BANNER DE OFERTA DE TABLAS ONLINE -->
     <div
-      v-if="isCameraActive && handDetected"
-      class="hand-cursor"
-      :class="currentGesture.toLowerCase()"
-      :style="{ left: `${cursorScreen.x}%`, top: `${cursorScreen.y}%` }"
+      v-if="onlineRoom && onlineRoom.drawOfferBy && onlineRoom.drawOfferBy !== onlineRoom.yourRole && onlineRoom.yourRole !== 'spectator'"
+      class="inline-banner draw-banner"
     >
-      <span class="cursor-icon">
-        {{ currentGesture === 'FIST' ? '✊' : currentGesture === 'OPEN_HAND' ? '🖐️' : '☝️' }}
-      </span>
+      <span>🤝 Tu rival ofrece tablas. ¿Aceptar?</span>
+      <div class="banner-btns">
+        <button class="b-btn green" @click="respondOnlineDraw(true)">Aceptar</button>
+        <button class="b-btn red" @click="respondOnlineDraw(false)">Rechazar</button>
+      </div>
     </div>
+
+    <!-- BANNER DE PUZZLE ACTIVO -->
+    <div v-if="!showMainMenu && gameState.mode === 'puzzle' && trainer.activePuzzle.value" class="inline-banner puzzle-banner">
+      <div>
+        <strong>🧩 {{ trainer.activePuzzle.value.titulo }}</strong>
+        <span class="p-fb"> — {{ trainer.feedback.value }}</span>
+      </div>
+      <div class="banner-btns">
+        <button class="b-btn gold" @click="showPuzzleHint">💡 Pista</button>
+        <button class="b-btn green" @click="loadNextPuzzle">➡️ Siguiente</button>
+      </div>
+    </div>
+
+    <!-- BANNER DE FIN DE PARTIDA -->
+    <div v-if="!showMainMenu && gameState.status.isGameOver && gameState.mode !== 'puzzle'" class="inline-banner gameover-banner">
+      <strong>🏁 {{ gameState.status.statusText }}</strong>
+      <div class="banner-btns">
+        <button class="b-btn blue" @click="openFullReview">🧠 Analizar Partida</button>
+        <button v-if="gameState.mode !== 'online'" class="b-btn gold" @click="restartCurrentMode">
+          🔄 Revancha
+        </button>
+        <button class="b-btn" @click="showMainMenu = true">🏠 Menú</button>
+      </div>
+    </div>
+
+    <!-- PANEL LATERAL DE ANÁLISIS STOCKFISH 18 -->
+    <AnalysisPanel
+      v-if="!showMainMenu && showAnalysisPanel"
+      :engine-name="engineName"
+      :evaluation="positionEval"
+      :evaluating="evaluatingPosition"
+      :analyzing-game="analyzingGame"
+      :analysis-progress="analysisProgress"
+      :summary="analysisSummary"
+      :coach-tip="analysisCoachTip"
+      :history-length="gameState.history.length"
+      @close="showAnalysisPanel = false"
+      @evaluate-now="evaluateCurrentPosition"
+      @show-best-hint="showBestMoveHint"
+      @analyze-game="runFullGameAnalysis"
+      @inspect-fen="inspectAnalysisPosition"
+    />
+
+    <!-- PLANILLA OFICIAL DE TORNEO -->
+    <ScoresheetPanel
+      v-if="!showMainMenu && showScoresheet"
+      :white-name="gameState.whitePlayerName"
+      :black-name="gameState.blackPlayerName"
+      :history="gameState.history"
+      :material="gameState.status.material"
+      :fen="gameState.status.fen"
+      :pgn="gameState.status.pgn"
+      :mode="gameState.mode"
+      :is-game-over="gameState.status.isGameOver"
+      :is-spectator="gameState.isSpectator"
+      @undo="handleUndo"
+      @draw="handleDrawOffer"
+      @resign="handleResign"
+      @reset="restartCurrentMode"
+    />
+
+    <!-- HUD DE MANOS MEDIAPIPE Y CONTROLES WEBXR AR -->
+    <HandTrackingHud
+      ref="handHudRef"
+      :is-camera-active="isCameraActive"
+      :hand-detected="handDetected"
+      :current-gesture="currentGesture"
+      :cursor-screen="cursorScreen"
+      :hovered-square="hoveredSquare"
+      :tracking-quality="trackingQuality"
+      :hand-distance-estimate="handDistanceEstimate"
+      :sensitivity="handSensitivity"
+      :dominant-hand="dominantHand"
+      :is-ar-active="isArActive"
+      :is-ar-anchored="isArAnchored"
+      :is-tabletop-fallback="isTabletopFallback"
+      :ar-status-message="arStatusMessage"
+      @update-sensitivity="v => applySettingsPatch({ handSensitivity: v })"
+      @toggle-dominant="toggleDominantHand"
+      @cancel-grab="cancelHandGrab('Cancelado manualmente')"
+      @exit-ar="exitAr"
+      @toggle-ar-anchor="toggleAnchorLock"
+      @ar-scale="scaleArBoard"
+      @ar-rotate="rotateArBoard"
+    />
+
+    <!-- MODALES -->
+    <PromotionModal
+      v-if="gameState.pendingPromotion"
+      :color="gameState.pendingPromotion.color"
+      @select="p => gameManager.confirmPromotion(p)"
+      @cancel="gameManager.cancelPromotion()"
+    />
+
+    <AuthModal
+      v-if="showAuthModal"
+      :auth-manager="authManager"
+      @auth-success="handleAuthSuccess"
+      @close="showAuthModal = false"
+    />
+
+    <TrainerModal
+      v-if="showTrainerModal"
+      :puzzles="trainer.puzzles.value"
+      :filtered-puzzles="trainer.filteredPuzzles.value"
+      :active-puzzle="trainer.activePuzzle.value"
+      :solved-ids="trainer.solvedIds.value"
+      :score="trainer.score.value"
+      :streak="trainer.streak.value"
+      :selected-category="trainer.selectedCategory.value"
+      :selected-difficulty="trainer.selectedDifficulty.value"
+      @close="showTrainerModal = false"
+      @select-puzzle="startSelectedPuzzle"
+      @start-random="loadNextPuzzle"
+      @update-category="v => (trainer.selectedCategory.value = v)"
+      @update-difficulty="v => (trainer.selectedDifficulty.value = v)"
+    />
+
+    <MultiplayerModal
+      v-if="showMultiplayerModal"
+      :connection-status="mpStatus"
+      :connection-message="mpMessage"
+      :active-room="onlineRoom"
+      :public-rooms="publicRooms"
+      :is-searching="mpSearching"
+      @close="showMultiplayerModal = false"
+      @create-room="handleCreateOnlineRoom"
+      @join-room="handleJoinOnlineRoom"
+      @spectate-room="handleSpectateOnlineRoom"
+      @matchmaking="handleStartMatchmaking"
+      @cancel-matchmaking="multiplayerManager.cancelMatchmaking()"
+      @refresh-rooms="multiplayerManager.refreshPublicRooms()"
+      @leave-room="handleLeaveOnlineRoom"
+    />
+
+    <ProfileStatsModal
+      v-if="showProfileModal"
+      :user="currentUser"
+      :stats="statsSnapshot"
+      :current-skin="settingsState.pieceSkin"
+      :current-scenario="settingsState.scenario"
+      @close="showProfileModal = false"
+      @equip-skin="skin => applySettingsPatch({ pieceSkin: skin })"
+      @equip-scenario="sc => applySettingsPatch({ scenario: sc })"
+    />
+
+    <SettingsModal
+      v-if="showSettingsModal"
+      :settings="settingsState"
+      @close="showSettingsModal = false"
+      @update-settings="applySettingsPatch"
+      @reset-defaults="resetSettingsDefaults"
+      @rotate-pieces="rotatePiecesFacing"
+    />
 
     <!-- LIENZO 3D THREE.JS -->
-    <div ref="canvasContainer" class="canvas-holder" @pointerdown="onMouseClick"></div>
+    <div
+      ref="canvasContainer"
+      class="canvas-holder"
+      @pointerdown="onPointerDown"
+      @pointerup="onPointerUp"
+      @pointermove="onPointerMove"
+    ></div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import * as THREE from 'three'
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
-import { Chess, type Square } from 'chess.js'
-import gsap from 'gsap'
-import { useHandTracking, type HandGesture } from '~/composables/useHandTracking'
+import { ErrorManager, type AppNotification } from '../core/ErrorManager'
+import { SCENARIOS, SettingsManager } from '../core/SettingsManager'
+import { AudioManager } from '../core/AudioManager'
+import { AuthenticationManager } from '../core/AuthenticationManager'
+import { StatisticsManager, type ComputedStatsSnapshot } from '../core/StatisticsManager'
+import { AIManager } from '../core/AIManager'
+import { MultiplayerManager } from '../core/MultiplayerManager'
+import { GameManager, type GameStateSnapshot } from '../core/GameManager'
+import { ThreeSceneManager } from '../core/ThreeSceneManager'
+import { CameraController } from '../core/CameraController'
+import { ChessBoardManager, squareToWorld, worldToSquare } from '../core/ChessBoardManager'
+import { ChessPieceManager } from '../core/ChessPieceManager'
+import { AnimationManager } from '../core/AnimationManager'
+import { useHandTracking, type HandGesture } from '../composables/useHandTracking'
+import { useWebXR } from '../composables/useWebXR'
+import { useChessTrainer } from '../composables/useChessTrainer'
+import type {
+  AIProfileId,
+  CameraPreset,
+  ChessPuzzle,
+  ConnectionStatus,
+  GameAnalysisSummary,
+  MoveRecord,
+  OnlineRoomState,
+  PieceColor,
+  PositionEvaluation,
+  PublicRoomSummary,
+  UserProfile,
+  UserSettings
+} from '../../shared/chess/types'
 
+const runtimeConfig = useRuntimeConfig()
+const rootContainer = ref<HTMLDivElement | null>(null)
 const canvasContainer = ref<HTMLDivElement | null>(null)
-const webcamVideo = ref<HTMLVideoElement | null>(null)
-const skeletonCanvas = ref<HTMLCanvasElement | null>(null)
+const handHudRef = ref<{
+  videoEl: HTMLVideoElement | null
+  canvasEl: HTMLCanvasElement | null
+} | null>(null)
 
-// Estados del Menú Principal y Modos de Juego
+// ===== INSTANCIACIÓN DE MANAGERS MODULARES =====
+const errorManager = new ErrorManager()
+const settingsManager = new SettingsManager()
+const audioManager = new AudioManager(settingsManager)
+const authManager = new AuthenticationManager()
+const statsManager = new StatisticsManager(authManager)
+const aiManager = new AIManager()
+const trainer = useChessTrainer()
+
+// Estado reactivo UI
+const settingsState = ref<UserSettings>(settingsManager.getAll())
+const currentUser = ref<UserProfile | null>(authManager.getUser())
+const statsSnapshot = ref<ComputedStatsSnapshot>(statsManager.getSnapshot())
+const toasts = ref<AppNotification[]>([])
+const modelLoadProgress = ref(0)
+const engineName = ref(aiManager.getEngineName())
+
 const showMainMenu = ref(true)
-const userName = ref('')
-const selectedTimeControl = ref(600)
-const selectedWeather = ref<'snow' | 'rain' | 'clear'>('snow')
-const selectedTimeOfDay = ref<'midnight' | 'sunset' | 'daylight'>('midnight')
-const selectedBg = ref('/gran_comedor.webp')
-const gameMode = ref<'bot' | 'online' | 'puzzle' | 'local'>('bot')
-const roomCode = ref('')
-
-// Puzzles Históricos famosos (Mate en 2 / Tácticas clásicas)
-const HISTORICAL_PUZZLES = [
-  {
-    name: 'Partida de la Ópera (Morphy, 1858)',
-    fen: '4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 1 16'
-  },
-  {
-    name: 'El Inmortal de Anderssen (1851)',
-    fen: 'r1bk2nr/p2p1pNp/n2B4/1p1NP2P/6P1/3P1Q2/P1P1K3/q5b1 w - - 0 22'
-  },
-  {
-    name: 'Sacrificio de Dama de Polgar',
-    fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4'
-  }
-]
-let currentPuzzleIndex = 0
-
-// Estado del juego
-const chess = new Chess()
-const moveHistory = ref<string[]>([])
-const currentTurnColor = ref<'w' | 'b'>('w')
-const selectedSquare = ref<string | null>(null)
-const hoveredSquare = ref<string | null>(null)
-const liftedSquare = ref<string | null>(null)
-const legalMoves = ref<string[]>([])
-const systemAnnouncement = ref('Apunta con el índice para levantar una pieza')
+const hasStartedAnyMatch = ref(false)
 const showScoresheet = ref(true)
+const showAnalysisPanel = ref(false)
+const showAuthModal = ref(false)
+const showTrainerModal = ref(false)
+const showMultiplayerModal = ref(false)
+const showProfileModal = ref(false)
+const showSettingsModal = ref(false)
 
-// Offset de orientación para asegurar que las piezas se miren siempre de frente
-const facingOffsetAngle = ref(Math.PI)
+// Multijugador estado reactivo
+const mpStatus = ref<ConnectionStatus>('disconnected')
+const mpMessage = ref('Sin conectar al servidor Socket.io')
+const onlineRoom = ref<OnlineRoomState | null>(null)
+const publicRooms = ref<PublicRoomSummary[]>([])
+const mpSearching = ref(false)
 
-const whiteTime = ref(600)
-const blackTime = ref(600)
-let timerInterval: ReturnType<typeof setInterval> | null = null
-const currentDate = new Date().toLocaleDateString('es-MX')
+// Análisis IA estado reactivo
+const positionEval = ref<PositionEvaluation | null>(null)
+const evaluatingPosition = ref(false)
+const analyzingGame = ref(false)
+const analysisProgress = ref(0)
+const analysisSummary = ref<GameAnalysisSummary | null>(null)
+const analysisCoachTip = ref('')
 
-const activeModeLabel = computed(() => {
-  switch (gameMode.value) {
-    case 'bot':
-      return 'vs Bot IA (Stockfish)'
-    case 'online':
-      return 'Online (Socket.io)'
-    case 'puzzle':
-      return 'Puzzle Histórico'
-    case 'local':
-      return 'Duelo Local (2J)'
-  }
-})
+// Hover y arrastre gestual
+const hoveredSquare = ref<string | null>(null)
+let liftedSquare: string | null = null
+let handDraggingSquare: string | null = null
+let pointerDownPos: { x: number; y: number } | null = null
+let lastMatchTimeControl = 600
+let lastBotProfile: AIProfileId = 'equilibrado'
+let lastPlayerColor: PieceColor = 'w'
+let puzzlePlayedUcis: string[] = []
 
-const winner = computed(() => {
-  if (!chess.isGameOver()) return null
-  if (chess.isCheckmate()) return currentTurnColor.value === 'w' ? 'Negras' : 'Blancas'
-  return 'Tablas'
-})
+// Managers 3D (creados en onMounted)
+let sceneManager: ThreeSceneManager | null = null
+let cameraController: CameraController | null = null
+let boardManager: ChessBoardManager | null = null
+let pieceManager: ChessPieceManager | null = null
+let animationManager: AnimationManager | null = null
 
-const formattedMoveRows = computed(() => {
-  const rows: { moveNumber: number; white: string; black: string }[] = []
-  const totalPairs = Math.max(20, Math.ceil(moveHistory.value.length / 2))
-  for (let i = 0; i < totalPairs; i++) {
-    rows.push({
-      moveNumber: i + 1,
-      white: moveHistory.value[i * 2] || '',
-      black: moveHistory.value[i * 2 + 1] || ''
-    })
-  }
-  return rows
-})
-
-const backgroundStyle = computed(() => {
-  if (selectedBg.value === 'stars') {
-    return {
-      background: 'radial-gradient(circle at center, #0f172a 0%, #020617 100%)'
+const multiplayerManager = new MultiplayerManager(
+  String(runtimeConfig.public?.socketUrl || 'http://localhost:3001'),
+  {
+    onConnectionChange: (status, msg) => {
+      mpStatus.value = status
+      mpMessage.value = msg || status
+    },
+    onRoomUpdate: room => {
+      onlineRoom.value = room
+      if (room) {
+        hasStartedAnyMatch.value = true
+        gameManager.syncOnlineRoomState(room)
+        if (room.status === 'playing' || room.yourRole === 'spectator') {
+          showMultiplayerModal.value = false
+          showMainMenu.value = false
+        }
+      }
+    },
+    onMoveAccepted: payload => {
+      gameManager.applyOnlineAcceptedMove(payload)
+    },
+    onClockTick: payload => {
+      gameManager.updateOnlineClocks(payload.whiteTimeMs, payload.blackTimeMs)
+    },
+    onPublicRoomsUpdate: rooms => {
+      publicRooms.value = rooms
+    },
+    onMatchmakingStatus: searching => {
+      mpSearching.value = searching
+    },
+    onGameFinished: room => {
+      onlineRoom.value = room
+      gameManager.syncOnlineRoomState(room)
+      refreshStats()
+    },
+    onServerError: (_code, message) => {
+      errorManager.notify('Multijugador', message, 'warning')
     }
   }
-  return {
-    backgroundImage: `linear-gradient(rgba(8, 12, 24, 0.38), rgba(8, 12, 24, 0.52)), url('${selectedBg.value}')`,
-    backgroundSize: 'cover',
-    backgroundPosition: 'center'
-  }
+)
+
+const gameManager = new GameManager({
+  ai: aiManager,
+  audio: audioManager,
+  auth: authManager,
+  stats: statsManager,
+  settings: settingsManager,
+  errors: errorManager,
+  multiplayer: multiplayerManager
 })
 
-const gestureLabel = computed(() => {
-  switch (currentGesture.value) {
-    case 'POINTING':
-      return '☝️ Índice (Levantar pieza)'
-    case 'FIST':
-      return '✊ Mano cerrada (Mover pieza)'
-    case 'OPEN_HAND':
-      return '🖐️ Mano abierta (Soltar pieza)'
-    default:
-      return 'Buscando mano...'
-  }
-})
+const gameState = ref<GameStateSnapshot>(gameManager.getSnapshot())
 
-function announceSystemStatus(text: string, speak = true) {
-  systemAnnouncement.value = text
-  if (speak && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    window.speechSynthesis.cancel()
-    const utterance = new SpeechSynthesisUtterance(text)
-    utterance.lang = 'es-MX'
-    utterance.rate = 1.1
-    window.speechSynthesis.speak(utterance)
-  }
-}
-
-function handleAuthPrompt() {
-  const input = window.prompt('Ingresa tu nombre de jugador:', userName.value || 'Mago_ITGAM')
-  if (input && input.trim()) {
-    userName.value = input.trim()
-  }
-}
-
-function startGameMode(mode: 'bot' | 'online' | 'puzzle' | 'local') {
-  gameMode.value = mode
-  showMainMenu.value = false
-  whiteTime.value = selectedTimeControl.value
-  blackTime.value = selectedTimeControl.value
-  selectedSquare.value = null
-  liftedSquare.value = null
-  legalMoves.value = []
-
-  if (mode === 'puzzle') {
-    const puzzle = HISTORICAL_PUZZLES[currentPuzzleIndex % HISTORICAL_PUZZLES.length]
-    currentPuzzleIndex++
-    if (puzzle) {
-      chess.load(puzzle.fen)
-      moveHistory.value = []
-      currentTurnColor.value = chess.turn()
-      announceSystemStatus(`Puzzle cargado: ${puzzle.name}`, true)
-    }
-  } else if (mode === 'online') {
-    chess.reset()
-    moveHistory.value = []
-    currentTurnColor.value = 'w'
-    announceSystemStatus('Buscando oponente online... Modo práctica activo mientras conecta', false)
-  } else {
-    chess.reset()
-    moveHistory.value = []
-    currentTurnColor.value = 'w'
-    announceSystemStatus(
-      mode === 'bot' ? 'Partida contra Stockfish IA iniciada' : 'Duelo Local de 2 Jugadores iniciado',
-      true
-    )
-  }
-
-  // Colocar la cámara detrás de las piezas blancas mirando de frente hacia las negras
-  if (camera && controls) {
-    gsap.to(camera.position, { x: 0, y: 7.8, z: 9.2, duration: 0.8, ease: 'power2.out' })
-    controls.target.set(0, 0, 0)
-  }
-
-  renderPieces()
-}
-
-function spectateRoom() {
-  if (!roomCode.value.trim()) {
-    announceSystemStatus('Ingresa un código de sala válido para observar', false)
-    return
-  }
-  gameMode.value = 'online'
-  showMainMenu.value = false
-  announceSystemStatus(`Observando sala: ${roomCode.value}`, false)
-}
-
-function rotatePiecesFacingOffset() {
-  facingOffsetAngle.value = (facingOffsetAngle.value + Math.PI / 2) % (Math.PI * 2)
-  renderPieces()
-  announceSystemStatus('Orientación de las piezas ajustada 90°', false)
-}
-
+// ===== SEGUIMIENTO DE MANOS MEDIAPIPE =====
 const {
   isCameraActive,
   handDetected,
   currentGesture,
   cursorScreen,
+  sensitivity: handSensitivity,
+  dominantHand,
+  trackingQuality,
+  handDistanceEstimate,
+  updateCalibration,
   startCamera,
   stopCamera
 } = useHandTracking({
   onHoverMove: (ndcX, ndcY, gesture) => handleHandHover(ndcX, ndcY, gesture),
-  onGrabStart: (ndcX, ndcY) => handleFistGrabStart(ndcX, ndcY),
-  onDragMove: (ndcX, ndcY) => handleFistDragMove(ndcX, ndcY),
-  onDropRelease: (ndcX, ndcY) => handleOpenHandDrop(ndcX, ndcY)
+  onGrabStart: (ndcX, ndcY) => handleHandGrabStart(ndcX, ndcY),
+  onDragMove: (ndcX, ndcY) => handleHandDragMove(ndcX, ndcY),
+  onDropRelease: (ndcX, ndcY) => handleHandDropRelease(ndcX, ndcY),
+  onGrabCancel: reason => cancelHandGrab(reason)
 })
 
-// Variables Three.js
-let scene: THREE.Scene
-let camera: THREE.PerspectiveCamera
-let renderer: THREE.WebGLRenderer
-let controls: OrbitControls
-let boardGroup: THREE.Group
-let raycaster: THREE.Raycaster
-let dragPlane: THREE.Plane
-let mainLight: THREE.DirectionalLight
-let ambientLight: THREE.AmbientLight
-let rimLight: THREE.DirectionalLight
-let weatherParticles: THREE.Points | null = null
-let stockfishWorker: Worker | null = null
-
-const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
-const squareMeshes = new Map<string, THREE.Mesh>()
-const pieceMeshes = new Map<string, THREE.Object3D>()
-const geometryCache = new Map<string, THREE.BufferGeometry>()
-
-// Conversión estándar: Columnas A-H de izquierda (-X) a derecha (+X), Filas 1-8 de frente (+Z) a fondo (-Z)
-function squareToWorld(sq: string) {
-  const f = files.indexOf(sq[0] ?? 'a')
-  const r = parseInt(sq[1] ?? '1', 10) - 1
-  return { x: f - 3.5, z: 3.5 - r }
-}
-
-function worldToSquare(x: number, z: number): string | null {
-  const f = Math.round(x + 3.5)
-  const r = Math.round(3.5 - z)
-  if (f >= 0 && f < 8 && r >= 0 && r < 8) {
-    const fileChar = files[f]
-    if (fileChar) return `${fileChar}${r + 1}`
+// ===== REALIDAD AUMENTADA WEBXR =====
+const {
+  isArSupported,
+  isArActive,
+  isArAnchored,
+  isTabletopFallback,
+  arStatusMessage,
+  checkArSupport,
+  toggleArSession,
+  exitArSession,
+  toggleAnchorLock,
+  scaleArBoard,
+  rotateArBoard,
+  updateArHitTest
+} = useWebXR({
+  onSelectRay: (origin, direction) => {
+    if (!boardManager) return
+    const sq = boardManager.getSquareFromRay(origin, direction)
+    if (sq) gameManager.selectSquare(sq)
+  },
+  onSessionToggle: active => {
+    sceneManager?.setArTransparencyMode(active)
   }
-  return null
+})
+
+// ===== COMPUTED =====
+const backgroundStyle = computed(() => {
+  const sc = SCENARIOS[settingsState.value.scenario] ?? SCENARIOS.great_hall
+  if (!sc.backgroundImage) {
+    return { background: sc.backgroundGradient }
+  }
+  return {
+    backgroundImage: `${sc.backgroundGradient}, url('${sc.backgroundImage}')`,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center'
+  }
+})
+
+const activeModeLabel = computed(() => {
+  if (gameState.value.mode === 'bot') return `vs Stockfish (${gameState.value.aiProfile})`
+  if (gameState.value.mode === 'online') {
+    return onlineRoom.value
+      ? `Online • Sala ${onlineRoom.value.code}${gameState.value.isSpectator ? ' (Espectador)' : ''}`
+      : 'Online (Socket.io)'
+  }
+  if (gameState.value.mode === 'puzzle') return 'Entrenador / Puzzle'
+  return 'Duelo Local (2J)'
+})
+
+function formatClock(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds))
+  const m = Math.floor(s / 60)
+  const rem = s % 60
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`
 }
 
-// Materiales Físicos Realistas (PBR con barniz Clearcoat, Marfil Imperial y Ébano/Bronce)
-function createRealisticPieceMaterial(isWhite: boolean, isHighlighted = false) {
-  if (isWhite) {
-    return new THREE.MeshPhysicalMaterial({
-      color: isHighlighted ? 0x34d399 : 0xfdfaf1, // Marfil Imperial Pulido
-      roughness: 0.16,
-      metalness: 0.08,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.1,
-      reflectivity: 0.95,
-      emissive: isHighlighted ? 0x059669 : 0x222222,
-      emissiveIntensity: isHighlighted ? 0.45 : 0.08
+// ===== SINCRONIZACIÓN VISUAL 3D =====
+function refreshBoardHighlights() {
+  if (!boardManager || !pieceManager) return
+  const snap = gameManager.getSnapshot()
+  pieceManager.setSelectedSquare(snap.selectedSquare)
+  boardManager.updateHighlights({
+    selectedSquare: snap.selectedSquare,
+    hoveredSquare: hoveredSquare.value,
+    legalTargets: snap.legalTargets,
+    captureTargets: snap.captureTargets,
+    lastMoveFrom: snap.status.lastMove?.from ?? null,
+    lastMoveTo: snap.status.lastMove?.to ?? null,
+    checkedKingSquare: snap.status.checkedKingSquare,
+    hintFrom: snap.hintFrom,
+    hintTo: snap.hintTo
+  })
+}
+
+async function refreshStats() {
+  statsSnapshot.value = await statsManager.refreshFromServer()
+}
+
+// ===== CONFIGURACIÓN Y PREFERENCIAS =====
+function applySettingsPatch(patch: Partial<UserSettings>) {
+  const next = settingsManager.update(patch)
+  settingsState.value = next
+  const quality = settingsManager.getEffectiveQuality()
+
+  if (patch.quality !== undefined || patch.performanceMode !== undefined) {
+    sceneManager?.applyQuality(quality)
+    pieceManager?.setLodMode(quality.useLowPolyLod, quality.clearcoatEnabled)
+    boardManager?.applyScenarioTheme(next.scenario, quality.clearcoatEnabled)
+  }
+  if (patch.scenario !== undefined) {
+    sceneManager?.applyScenario(next.scenario)
+    boardManager?.applyScenarioTheme(next.scenario, quality.clearcoatEnabled)
+  }
+  if (patch.weather !== undefined) {
+    sceneManager?.applyWeather(next.weather)
+  }
+  if (patch.timeOfDay !== undefined) {
+    sceneManager?.applyTimeOfDay(next.timeOfDay)
+  }
+  if (patch.pieceSkin !== undefined || patch.holographicMode !== undefined) {
+    pieceManager?.setSkin(next.pieceSkin, next.holographicMode)
+  }
+  if (patch.showCoordinates !== undefined) {
+    boardManager?.setCoordinatesVisible(next.showCoordinates)
+  }
+  if (patch.animationSpeed !== undefined || patch.reducedMotion !== undefined) {
+    animationManager?.configure(next.animationSpeed, next.reducedMotion)
+    cameraController?.setReducedMotion(next.reducedMotion)
+  }
+  if (
+    patch.dominantHand !== undefined ||
+    patch.handSensitivity !== undefined ||
+    patch.handMinConfidence !== undefined ||
+    patch.handHoldFrames !== undefined
+  ) {
+    updateCalibration({
+      dominantHand: next.dominantHand,
+      sensitivity: next.handSensitivity,
+      minConfidence: next.handMinConfidence,
+      holdFrames: next.handHoldFrames
+    })
+  }
+
+  if (authManager.isAuthenticated()) {
+    authManager.savePreferences(patch)
+  }
+}
+
+function resetSettingsDefaults() {
+  const def = settingsManager.resetDefaults()
+  applySettingsPatch(def)
+  errorManager.notify('Configuración', 'Valores predeterminados restaurados.', 'info')
+}
+
+function rotatePiecesFacing() {
+  pieceManager?.rotateFacingOffset()
+  errorManager.notify('Tablero 3D', 'Orientación de las piezas girada 90°.', 'info')
+}
+
+// ===== MODOS DE PARTIDA =====
+function handleStartBot(payload: {
+  timeControlSeconds: number
+  aiProfile: AIProfileId
+  playerColor: PieceColor
+}) {
+  audioManager.unlockAndStartAmbient()
+  lastMatchTimeControl = payload.timeControlSeconds
+  lastBotProfile = payload.aiProfile
+  lastPlayerColor = payload.playerColor
+  hasStartedAnyMatch.value = true
+  showMainMenu.value = false
+  analysisSummary.value = null
+  positionEval.value = null
+  gameManager.startNewMatch({
+    mode: 'bot',
+    timeControlSeconds: payload.timeControlSeconds,
+    aiProfile: payload.aiProfile,
+    playerColor: payload.playerColor
+  })
+}
+
+function handleStartLocal(payload: { timeControlSeconds: number }) {
+  audioManager.unlockAndStartAmbient()
+  lastMatchTimeControl = payload.timeControlSeconds
+  hasStartedAnyMatch.value = true
+  showMainMenu.value = false
+  analysisSummary.value = null
+  positionEval.value = null
+  gameManager.startNewMatch({
+    mode: 'local',
+    timeControlSeconds: payload.timeControlSeconds
+  })
+}
+
+function restartCurrentMode() {
+  analysisSummary.value = null
+  positionEval.value = null
+  if (gameState.value.mode === 'puzzle') {
+    loadNextPuzzle()
+  } else if (gameState.value.mode === 'bot') {
+    handleStartBot({
+      timeControlSeconds: lastMatchTimeControl,
+      aiProfile: lastBotProfile,
+      playerColor: lastPlayerColor
     })
   } else {
-    return new THREE.MeshPhysicalMaterial({
-      color: isHighlighted ? 0xf59e0b : 0x3b2314, // Ébano real y Bronce bruñido
-      roughness: 0.2,
-      metalness: 0.35,
-      clearcoat: 0.95,
-      clearcoatRoughness: 0.08,
-      reflectivity: 1.0,
-      emissive: isHighlighted ? 0xd97706 : 0x1c0f08,
-      emissiveIntensity: isHighlighted ? 0.5 : 0.22
-    })
+    handleStartLocal({ timeControlSeconds: lastMatchTimeControl })
   }
 }
 
-async function loadPieceSTLGeometries() {
-  const loader = new STLLoader()
-  const stlMap: Record<string, string[]> = {
-    p: ['/models/peon.stl', '/peon.stl'],
-    n: ['/models/caballo.stl', '/caballo.stl'],
-    b: ['/models/alfil.stl', '/alfil.stl'],
-    q: ['/models/reina.stl', '/reina.stl'],
-    k: ['/models/rey.stl', '/rey.stl'],
-    r: ['/models/torre.stl', '/torre.stl']
-  }
-
-  for (const [type, paths] of Object.entries(stlMap)) {
-    let loaded = false
-    for (const path of paths) {
-      try {
-        const geo = await loader.loadAsync(path)
-        // Pasar de Z-up (formato STL) a Y-up nativo de Three.js
-        geo.rotateX(-Math.PI / 2)
-        geo.computeVertexNormals()
-        geo.computeBoundingBox()
-
-        const box = geo.boundingBox!
-        const size = new THREE.Vector3()
-        box.getSize(size)
-        const maxDim = Math.max(size.x, size.y, size.z) || 1
-        const targetH = type === 'p' ? 0.78 : type === 'k' || type === 'q' ? 1.15 : 0.94
-        const s = targetH / maxDim
-        geo.scale(s, s, s)
-
-        // Alinear la base de la pieza exactamente en y = 0 para que descanse sobre el pedestal
-        geo.computeBoundingBox()
-        const center = new THREE.Vector3()
-        geo.boundingBox!.getCenter(center)
-        const minY = geo.boundingBox!.min.y
-        geo.translate(-center.x, -minY, -center.z)
-
-        geometryCache.set(type, geo)
-        loaded = true
-        break
-      } catch {
-        // Probar ruta alternativa
-      }
-    }
-
-    if (!loaded) {
-      const fallback = new THREE.CylinderGeometry(0.24, 0.34, 0.8, 28)
-      fallback.translate(0, 0.4, 0)
-      geometryCache.set(type, fallback)
-    }
-  }
+// ===== ENTRENADOR Y PUZZLES =====
+function openTrainerModal() {
+  trainer.syncFromApi()
+  showTrainerModal.value = true
 }
 
-function createCoordinateTile(text: string): THREE.Mesh {
-  const canvas = document.createElement('canvas')
-  canvas.width = 128
-  canvas.height = 128
-  const ctx = canvas.getContext('2d')!
-
-  ctx.fillStyle = '#3b2818'
-  ctx.fillRect(8, 8, 112, 112)
-  ctx.strokeStyle = '#d97706'
-  ctx.lineWidth = 6
-  ctx.strokeRect(8, 8, 112, 112)
-
-  ctx.fillStyle = '#fde68a'
-  ctx.font = 'bold 68px serif'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(text, 64, 68)
-
-  const tex = new THREE.CanvasTexture(canvas)
-  const mat = new THREE.MeshBasicMaterial({ map: tex })
-  const geo = new THREE.PlaneGeometry(0.56, 0.56)
-  const mesh = new THREE.Mesh(geo, mat)
-  mesh.rotation.x = -Math.PI / 2
-  return mesh
-}
-
-// Construcción del Tablero SIN Z-Fighting (alturas Y separadas limpiamente)
-function buildBoardWithCoordinates() {
-  boardGroup = new THREE.Group()
-  scene.add(boardGroup)
-
-  // 1. Marco base en y = -0.18 con BoxGeometry(9.6, 0.20, 9.6) y polygonOffset: true (cara superior en y = -0.08)
-  const frameGeo = new THREE.BoxGeometry(9.6, 0.2, 9.6)
-  const frameMat = new THREE.MeshPhysicalMaterial({
-    color: 0x1e130c,
-    roughness: 0.35,
-    metalness: 0.2,
-    clearcoat: 0.6,
-    polygonOffset: true,
-    polygonOffsetFactor: 2,
-    polygonOffsetUnits: 2
-  })
-  const frameMesh = new THREE.Mesh(frameGeo, frameMat)
-  frameMesh.position.set(0, -0.18, 0)
-  frameMesh.receiveShadow = true
-  boardGroup.add(frameMesh)
-
-  // 2. Borde dorado decorativo alrededor de las 64 casillas (en y = -0.065, sin intersectar casillas)
-  const goldTrimGeo = new THREE.BoxGeometry(8.22, 0.14, 8.22)
-  const goldTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xd97706,
-    metalness: 0.75,
-    roughness: 0.25,
-    polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1
-  })
-  const goldTrim = new THREE.Mesh(goldTrimGeo, goldTrimMat)
-  goldTrim.position.set(0, -0.065, 0)
-  boardGroup.add(goldTrim)
-
-  // 3. Las 64 casillas en y = 0.02 con BoxGeometry(1, 0.14, 1) (cara superior en y = +0.09, cara inferior en y = -0.05)
-  const sqGeo = new THREE.BoxGeometry(1, 0.14, 1)
-
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
-      const fileChar = files[f] ?? 'a'
-      const sqName = `${fileChar}${r + 1}`
-      const isLight = (r + f) % 2 !== 0
-      const mat = new THREE.MeshPhysicalMaterial({
-        color: isLight ? 0xf1f5f9 : 0x172554,
-        roughness: 0.22,
-        metalness: 0.1,
-        clearcoat: 0.4
-      })
-      const mesh = new THREE.Mesh(sqGeo, mat)
-      const pos = squareToWorld(sqName)
-      mesh.position.set(pos.x, 0.02, pos.z)
-      mesh.receiveShadow = true
-      mesh.userData = { square: sqName, isLight }
-      boardGroup.add(mesh)
-      squareMeshes.set(sqName, mesh)
-    }
-  }
-
-  // 4. Etiquetas de coordenadas (A-H y 1-8) en y = 0.095 sobre el borde del marco
-  for (let i = 0; i < 8; i++) {
-    const letter = (files[i] ?? 'a').toUpperCase()
-    const fileBottom = createCoordinateTile(letter)
-    fileBottom.position.set(i - 3.5, 0.095, 4.42)
-    boardGroup.add(fileBottom)
-
-    const fileTop = createCoordinateTile(letter)
-    fileTop.position.set(i - 3.5, 0.095, -4.42)
-    boardGroup.add(fileTop)
-
-    const rankLeft = createCoordinateTile(`${i + 1}`)
-    rankLeft.position.set(-4.42, 0.095, 3.5 - i)
-    boardGroup.add(rankLeft)
-
-    const rankRight = createCoordinateTile(`${i + 1}`)
-    rankRight.position.set(4.42, 0.095, 3.5 - i)
-    boardGroup.add(rankRight)
-  }
-}
-
-function renderPieces() {
-  if (!boardGroup) return
-  pieceMeshes.forEach(p => boardGroup.remove(p))
-  pieceMeshes.clear()
-
-  const board = chess.board()
-  for (let r = 0; r < 8; r++) {
-    const row = board[r]
-    if (!row) continue
-    for (let f = 0; f < 8; f++) {
-      const p = row[f]
-      if (!p) continue
-      const sqName = p.square
-      const isWhite = p.color === 'w'
-      const holder = new THREE.Group()
-
-      // Pedestal realista de torneo con fieltro y anillo de oro viejo / dorado
-      const baseGeo = new THREE.CylinderGeometry(0.36, 0.4, 0.08, 32)
-      const baseMat = new THREE.MeshPhysicalMaterial({
-        color: isWhite ? 0xe5dec9 : 0x29170b,
-        roughness: 0.25,
-        metalness: 0.3,
-        clearcoat: 0.8
-      })
-      const baseMesh = new THREE.Mesh(baseGeo, baseMat)
-      baseMesh.position.y = 0.04
-      baseMesh.castShadow = true
-      baseMesh.receiveShadow = true
-      holder.add(baseMesh)
-
-      const ringGeo = new THREE.TorusGeometry(0.37, 0.022, 16, 36)
-      const ringMat = new THREE.MeshStandardMaterial({
-        color: isWhite ? 0xd97706 : 0xfbbf24,
-        metalness: 0.9,
-        roughness: 0.15
-      })
-      const ringMesh = new THREE.Mesh(ringGeo, ringMat)
-      ringMesh.rotation.x = Math.PI / 2
-      ringMesh.position.y = 0.08
-      holder.add(ringMesh)
-
-      const geo = geometryCache.get(p.type) || new THREE.CylinderGeometry(0.24, 0.34, 0.8, 28)
-      const mat = createRealisticPieceMaterial(isWhite, selectedSquare.value === sqName)
-      const pieceMesh = new THREE.Mesh(geo, mat)
-      pieceMesh.position.y = 0.08
-      pieceMesh.castShadow = true
-      pieceMesh.receiveShadow = true
-
-      // Orientación cara a cara: Blancas (en +Z) miran hacia -Z (Math.PI / 2 + offset); Negras (en -Z) miran hacia +Z (-Math.PI / 2 + offset)
-      pieceMesh.rotation.y = (isWhite ? Math.PI / 2 : -Math.PI / 2) + facingOffsetAngle.value
-
-      holder.add(pieceMesh)
-
-      const pos = squareToWorld(sqName)
-      holder.position.set(pos.x, 0.09, pos.z)
-      holder.userData = { square: sqName, color: p.color, pieceMesh }
-
-      boardGroup.add(holder)
-      pieceMeshes.set(sqName, holder)
-    }
-  }
-  refreshBoardColors()
-}
-
-function refreshBoardColors() {
-  squareMeshes.forEach((mesh, sq) => {
-    const mat = mesh.material as THREE.MeshPhysicalMaterial
-    const isLight = mesh.userData.isLight
-
-    if (sq === selectedSquare.value) {
-      mat.color.setHex(0x10b981)
-      mat.emissive.setHex(0x059669)
-      mat.emissiveIntensity = 0.55
-    } else if (legalMoves.value.includes(sq)) {
-      mat.color.setHex(0x38bdf8)
-      mat.emissive.setHex(0x0284c7)
-      mat.emissiveIntensity = 0.5
-    } else if (sq === hoveredSquare.value) {
-      mat.color.setHex(0xfbbf24)
-      mat.emissive.setHex(0xd97706)
-      mat.emissiveIntensity = 0.45
-    } else {
-      mat.color.setHex(isLight ? 0xf1f5f9 : 0x172554)
-      mat.emissive.setHex(0x000000)
-      mat.emissiveIntensity = 0
-    }
+function startSelectedPuzzle(puzzle: ChessPuzzle) {
+  audioManager.unlockAndStartAmbient()
+  trainer.startPuzzle(puzzle)
+  puzzlePlayedUcis = []
+  hasStartedAnyMatch.value = true
+  showTrainerModal.value = false
+  showMainMenu.value = false
+  gameManager.startNewMatch({
+    mode: 'puzzle',
+    fen: puzzle.fen
   })
 }
 
-// Clima Exterior 3D (Nieve / Lluvia)
-function updateWeatherParticles() {
-  if (!scene) return
-  if (weatherParticles) {
-    scene.remove(weatherParticles)
-    weatherParticles = null
-  }
-  if (selectedWeather.value === 'clear') return
-
-  const count = 900
-  const positions = new Float32Array(count * 3)
-  for (let i = 0; i < count * 3; i += 3) {
-    positions[i] = (Math.random() - 0.5) * 28
-    positions[i + 1] = Math.random() * 18
-    positions[i + 2] = (Math.random() - 0.5) * 28
-  }
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-  const mat = new THREE.PointsMaterial({
-    color: selectedWeather.value === 'snow' ? 0xffffff : 0x93c5fd,
-    size: selectedWeather.value === 'snow' ? 0.12 : 0.08,
-    transparent: true,
-    opacity: 0.75
-  })
-  weatherParticles = new THREE.Points(geo, mat)
-  scene.add(weatherParticles)
+function loadNextPuzzle() {
+  const next = trainer.startPuzzle()
+  if (next) startSelectedPuzzle(next)
 }
 
-// Ciclo Horario (Iluminación dinámica)
-function updateLightingCycle() {
-  if (!mainLight || !ambientLight || !rimLight) return
-  if (selectedTimeOfDay.value === 'midnight') {
-    ambientLight.intensity = 1.25
-    mainLight.color.setHex(0xe0f2fe)
-    mainLight.intensity = 2.2
-    rimLight.color.setHex(0x38bdf8)
-  } else if (selectedTimeOfDay.value === 'sunset') {
-    ambientLight.intensity = 1.45
-    mainLight.color.setHex(0xfde68a)
-    mainLight.intensity = 2.6
-    rimLight.color.setHex(0xf97316)
-  } else {
-    ambientLight.intensity = 1.85
-    mainLight.color.setHex(0xffffff)
-    mainLight.intensity = 2.9
-    rimLight.color.setHex(0xfef08a)
+function showPuzzleHint() {
+  const hint = trainer.requestHint()
+  if (hint && hint.fromSquare && hint.toSquare) {
+    gameManager.setHintSquares(hint.fromSquare, hint.toSquare)
   }
 }
 
-function getSquareAtNDC(ndcX: number, ndcY: number): string | null {
-  if (!camera || !raycaster) return null
-  raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera)
-  const hits = raycaster.intersectObjects(Array.from(squareMeshes.values()), false)
-  const firstHit = hits[0]
-  if (firstHit) {
-    return firstHit.object.userData.square || null
-  }
-  return null
-}
+async function handlePuzzleMovePlayed(move: MoveRecord) {
+  puzzlePlayedUcis.push(move.uci)
+  const res = trainer.evaluatePlayerMove(move.uci, gameManager.engine)
 
-function getWorldPointOnDragPlane(ndcX: number, ndcY: number): THREE.Vector3 | null {
-  if (!camera || !raycaster) return null
-  raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera)
-  const target = new THREE.Vector3()
-  const hit = raycaster.ray.intersectPlane(dragPlane, target)
-  return hit ? target : null
-}
-
-// 1. DEDO ÍNDICE: Levanta la pieza (y = 0.85)
-function handleHandHover(ndcX: number, ndcY: number, gesture: HandGesture) {
-  if (showMainMenu.value) return
-  const sq = getSquareAtNDC(ndcX, ndcY)
-  hoveredSquare.value = sq
-
-  if (liftedSquare.value && liftedSquare.value !== sq && liftedSquare.value !== selectedSquare.value) {
-    const prevObj = pieceMeshes.get(liftedSquare.value)
-    if (prevObj) gsap.to(prevObj.position, { y: 0.09, duration: 0.2 })
-    liftedSquare.value = null
-  }
-
-  if (gesture === 'POINTING' && sq) {
-    const piece = chess.get(sq as Square)
-    if (piece && piece.color === chess.turn()) {
-      const obj = pieceMeshes.get(sq)
-      if (obj && liftedSquare.value !== sq) {
-        liftedSquare.value = sq
-        gsap.to(obj.position, { y: 0.85, duration: 0.22, ease: 'back.out(1.7)' })
-        announceSystemStatus(`Índice sobre ${sq.toUpperCase()}: Cierra la mano para agarrar`, false)
-      }
-    }
-  }
-  refreshBoardColors()
-}
-
-// 2. CERRAR MANO (PUÑO): Selecciona la pieza para moverla
-function handleFistGrabStart(ndcX: number, ndcY: number) {
-  if (showMainMenu.value || chess.isGameOver()) return
-  if (gameMode.value === 'bot' && chess.turn() === 'b') return
-
-  const targetSq = liftedSquare.value || getSquareAtNDC(ndcX, ndcY)
-  if (!targetSq) return
-
-  const piece = chess.get(targetSq as Square)
-  if (piece && piece.color === chess.turn()) {
-    selectedSquare.value = targetSq
-    const moves = chess.moves({ square: targetSq as Square, verbose: true })
-    legalMoves.value = moves.map(m => m.to)
-
-    const obj = pieceMeshes.get(targetSq)
-    if (obj) {
-      gsap.to(obj.position, { y: 0.95, duration: 0.18 })
-    }
-
-    announceSystemStatus('Pieza seleccionada', true)
-    refreshBoardColors()
-  }
-}
-
-// 3. ARRASTRAR CON MANO CERRADA
-function handleFistDragMove(ndcX: number, ndcY: number) {
-  if (!selectedSquare.value) return
-  const draggedObj = pieceMeshes.get(selectedSquare.value)
-  if (!draggedObj) return
-
-  const worldPt = getWorldPointOnDragPlane(ndcX, ndcY)
-  if (worldPt) {
-    draggedObj.position.x = THREE.MathUtils.clamp(worldPt.x, -3.8, 3.8)
-    draggedObj.position.z = THREE.MathUtils.clamp(worldPt.z, -3.8, 3.8)
-    draggedObj.position.y = 0.95
-
-    const underSq = worldToSquare(draggedObj.position.x, draggedObj.position.z)
-    hoveredSquare.value = underSq
-    refreshBoardColors()
-  }
-}
-
-// 4. ABRIR MANO: Soltar pieza validando con chess.js
-function handleOpenHandDrop(ndcX: number, ndcY: number) {
-  if (!selectedSquare.value) return
-  const fromSq = selectedSquare.value
-  const draggedObj = pieceMeshes.get(fromSq)
-
-  let dropSq = hoveredSquare.value || getSquareAtNDC(ndcX, ndcY)
-  if (draggedObj && !dropSq) {
-    dropSq = worldToSquare(draggedObj.position.x, draggedObj.position.z)
-  }
-
-  if (dropSq && legalMoves.value.includes(dropSq)) {
-    commitMove(fromSq, dropSq)
-  } else {
-    if (draggedObj) {
-      const orig = squareToWorld(fromSq)
-      gsap.to(draggedObj.position, {
-        x: orig.x,
-        y: 0.09,
-        z: orig.z,
-        duration: 0.3,
-        ease: 'power2.out'
-      })
-    }
-    selectedSquare.value = null
-    liftedSquare.value = null
-    legalMoves.value = []
-    announceSystemStatus('Movimiento inválido: la pieza vuelve a su casilla', false)
-    refreshBoardColors()
-  }
-}
-
-function commitMove(from: string, to: string, isAiMove = false) {
-  const move = chess.move({ from, to, promotion: 'q' })
-  if (!move) return
-
-  moveHistory.value = [...chess.history()]
-  currentTurnColor.value = chess.turn()
-  selectedSquare.value = null
-  liftedSquare.value = null
-  legalMoves.value = []
-
-  announceSystemStatus(`Pieza movida: ${move.san}`, !isAiMove)
-
-  const movingObj = pieceMeshes.get(from)
-  const dest = squareToWorld(to)
-
-  if (movingObj) {
-    gsap.to(movingObj.position, {
-      x: dest.x,
-      y: 0.09,
-      z: dest.z,
-      duration: 0.32,
-      ease: 'power2.out',
-      onComplete: () => {
-        renderPieces()
-        if (gameMode.value === 'bot' && !chess.isGameOver() && chess.turn() === 'b') {
-          triggerStockfishMove()
-        }
-      }
-    })
-  } else {
-    renderPieces()
-  }
-}
-
-function onMouseClick(e: PointerEvent) {
-  if (showMainMenu.value || !canvasContainer.value) return
-  const rect = canvasContainer.value.getBoundingClientRect()
-  const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1
-  const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1
-  const sq = getSquareAtNDC(ndcX, ndcY)
-  if (!sq) return
-
-  if (selectedSquare.value && legalMoves.value.includes(sq)) {
-    commitMove(selectedSquare.value, sq)
+  if (!res.correct) {
+    audioManager.playSfx('puzzle_fail')
+    puzzlePlayedUcis.pop()
+    setTimeout(() => {
+      gameManager.engine.undo()
+      pieceManager?.syncBoardPieces(gameManager.engine.getBoardPieces())
+      refreshBoardHighlights()
+    }, 380)
     return
   }
 
-  const piece = chess.get(sq as Square)
-  if (piece && piece.color === chess.turn()) {
-    selectedSquare.value = sq
-    legalMoves.value = chess.moves({ square: sq as Square, verbose: true }).map(m => m.to)
-    announceSystemStatus('Pieza seleccionada', true)
-    refreshBoardColors()
-  }
-}
-
-function initStockfish() {
-  try {
-    stockfishWorker = new Worker('/ia-worker.js')
-    stockfishWorker.onmessage = e => {
-      const msg = String(e.data || '')
-      if (msg.startsWith('bestmove')) {
-        const best = msg.split(' ')[1]
-        if (best && best.length >= 4) {
-          commitMove(best.slice(0, 2), best.slice(2, 4), true)
-        }
-      }
-    }
-    stockfishWorker.postMessage('uci')
-  } catch {
-    stockfishWorker = null
-  }
-}
-
-function triggerStockfishMove() {
-  if (stockfishWorker) {
-    stockfishWorker.postMessage(`position fen ${chess.fen()}`)
-    stockfishWorker.postMessage('go depth 10')
-  } else {
+  audioManager.playSfx('puzzle_success')
+  if (res.opponentReplyUci) {
+    puzzlePlayedUcis.push(res.opponentReplyUci)
     setTimeout(() => {
-      const avail = chess.moves({ verbose: true })
-      const pick = avail[Math.floor(Math.random() * avail.length)]
-      if (pick) {
-        commitMove(pick.from, pick.to, true)
-      }
-    }, 500)
+      gameManager.applyForcedMoveUci(res.opponentReplyUci!)
+    }, 450)
+    return
+  }
+
+  if (res.completed && trainer.activePuzzle.value) {
+    const recordRes = await statsManager.recordPuzzleSolved(
+      trainer.activePuzzle.value.id,
+      puzzlePlayedUcis,
+      trainer.hintsShown.value,
+      trainer.attempts.value
+    )
+    await refreshStats()
+    errorManager.notify('Entrenador', res.message, 'success')
+    if (recordRes.newlyUnlocked.length > 0) {
+      audioManager.playSfx('achievement')
+      errorManager.notify('Logro', '¡Nuevo logro de Puzzles desbloqueado!', 'success')
+    }
   }
 }
 
-async function toggleCamera() {
+// ===== MULTIJUGADOR ONLINE =====
+function openMultiplayerModal() {
+  showMultiplayerModal.value = true
+  multiplayerManager.connect()
+}
+
+function handleCreateOnlineRoom(payload: {
+  timeControlSeconds: number
+  incrementSeconds: number
+  isPrivate: boolean
+  preferredColor: PieceColor | 'random'
+}) {
+  const u = currentUser.value
+  multiplayerManager.createRoom({
+    username: u?.username || 'Mago_Invitado',
+    elo: statsSnapshot.value.elo,
+    ...payload
+  })
+}
+
+function handleJoinOnlineRoom(code: string) {
+  const u = currentUser.value
+  multiplayerManager.joinRoomByCode(code, u?.username || 'Mago_Invitado', statsSnapshot.value.elo)
+}
+
+function handleSpectateOnlineRoom(code: string) {
+  multiplayerManager.spectateRoom(code)
+}
+
+function handleStartMatchmaking(timeControlSeconds: number) {
+  const u = currentUser.value
+  multiplayerManager.startMatchmaking(
+    u?.username || 'Mago_Invitado',
+    timeControlSeconds,
+    statsSnapshot.value.elo
+  )
+}
+
+function handleLeaveOnlineRoom() {
+  multiplayerManager.leaveRoom()
+  onlineRoom.value = null
+}
+
+function respondOnlineDraw(accept: boolean) {
+  multiplayerManager.respondDraw(accept)
+}
+
+// ===== ANÁLISIS STOCKFISH 18 =====
+function toggleAnalysisPanel() {
+  showAnalysisPanel.value = !showAnalysisPanel.value
+  if (showAnalysisPanel.value) {
+    evaluateCurrentPosition()
+  }
+}
+
+async function evaluateCurrentPosition() {
+  evaluatingPosition.value = true
+  try {
+    const result = await aiManager.evaluatePosition(gameManager.engine.getFen(), 12, 3)
+    positionEval.value = result
+    engineName.value = aiManager.getEngineName()
+  } finally {
+    evaluatingPosition.value = false
+  }
+}
+
+function showBestMoveHint() {
+  const best = positionEval.value?.bestMove
+  if (!best || best.length < 4) return
+  gameManager.setHintSquares(best.slice(0, 2), best.slice(2, 4))
+  errorManager.notify(
+    'Stockfish 18',
+    `Mejor jugada recomendada: ${positionEval.value?.bestMoveSan || best}`,
+    'info'
+  )
+}
+
+async function runFullGameAnalysis() {
+  const hist = gameManager.engine.getHistory()
+  if (hist.length === 0) return
+  analyzingGame.value = true
+  analysisProgress.value = 0
+  try {
+    const summary = await aiManager.analyzeGame(hist, 10, pct => {
+      analysisProgress.value = pct
+    })
+    analysisSummary.value = summary
+    const coach = trainer.buildCoachingRecommendations(summary.moves)
+    analysisCoachTip.value = coach.summaryTip
+  } finally {
+    analyzingGame.value = false
+  }
+}
+
+function openFullReview() {
+  showAnalysisPanel.value = true
+  runFullGameAnalysis()
+}
+
+function inspectAnalysisPosition(_fen: string, bestUci: string | null) {
+  if (bestUci && bestUci.length >= 4) {
+    gameManager.setHintSquares(bestUci.slice(0, 2), bestUci.slice(2, 4))
+  }
+}
+
+// ===== PERFIL Y AUTH =====
+async function openProfileModal() {
+  await refreshStats()
+  showProfileModal.value = true
+}
+
+async function handleAuthSuccess(user: UserProfile) {
+  currentUser.value = user
+  multiplayerManager.setAuthToken(authManager.getToken())
+  if (user.preferencias) {
+    applySettingsPatch(user.preferencias)
+  }
+  await refreshStats()
+  errorManager.notify('Cuenta', `Bienvenido de nuevo, ${user.username}.`, 'success')
+}
+
+async function handleLogout() {
+  await authManager.logout()
+  currentUser.value = null
+  multiplayerManager.setAuthToken(null)
+  await refreshStats()
+  errorManager.notify('Cuenta', 'Sesión cerrada correctamente.', 'info')
+}
+
+// ===== CÁMARA, AUDIO, AR, GESTOS Y ACCIONES =====
+function setCameraPreset(preset: CameraPreset) {
+  applySettingsPatch({ cameraPreset: preset })
+  cameraController?.applyPreset(preset, true)
+}
+
+function resetCamera() {
+  applySettingsPatch({ cameraPreset: 'classic' })
+  cameraController?.resetCamera()
+}
+
+function flipBoard() {
+  cameraController?.flipSide()
+}
+
+function toggleMute() {
+  const muted = audioManager.toggleMute()
+  settingsState.value = settingsManager.getAll()
+  errorManager.notify('Audio', muted ? 'Audio silenciado.' : 'Audio activado.', 'info')
+}
+
+function handleUndo() {
+  if (!gameManager.undoMove()) {
+    errorManager.notify('Partida', 'No es posible deshacer en este momento.', 'warning')
+  }
+}
+
+function handleDrawOffer() {
+  gameManager.offerOrAgreeDraw()
+}
+
+function handleResign() {
+  gameManager.resign()
+}
+
+async function toggleHandCamera() {
   if (isCameraActive.value) {
     stopCamera()
-  } else if (webcamVideo.value) {
-    await startCamera(webcamVideo.value, skeletonCanvas.value)
+  } else if (handHudRef.value?.videoEl) {
+    await startCamera(handHudRef.value.videoEl, handHudRef.value.canvasEl)
   }
 }
 
-function resetGame() {
-  startGameMode(gameMode.value)
+function toggleDominantHand() {
+  const next = dominantHand.value === 'right' ? 'left' : 'right'
+  applySettingsPatch({ dominantHand: next })
 }
 
-function onResize() {
-  if (!canvasContainer.value || !renderer || !camera) return
-  camera.aspect = canvasContainer.value.clientWidth / canvasContainer.value.clientHeight
-  camera.updateProjectionMatrix()
-  renderer.setSize(canvasContainer.value.clientWidth, canvasContainer.value.clientHeight)
+async function toggleAr() {
+  if (!sceneManager || !boardManager) return
+  await toggleArSession(
+    sceneManager.renderer,
+    sceneManager.scene,
+    boardManager.boardGroup,
+    rootContainer.value
+  )
 }
+
+async function exitAr() {
+  await exitArSession()
+  if (isTabletopFallback.value && sceneManager && boardManager) {
+    await toggleArSession(sceneManager.renderer, sceneManager.scene, boardManager.boardGroup)
+  }
+}
+
+// ===== INTERACCIÓN DE GESTOS MEDIAPIPE =====
+function handleHandHover(ndcX: number, ndcY: number, gesture: HandGesture) {
+  if (showMainMenu.value || !boardManager || !cameraController) return
+  const sq = boardManager.getSquareAtNDC(ndcX, ndcY, cameraController.camera)
+  hoveredSquare.value = sq
+
+  if (liftedSquare && liftedSquare !== sq && liftedSquare !== gameState.value.selectedSquare) {
+    animationManager?.animatePieceReturn(liftedSquare)
+    liftedSquare = null
+  }
+
+  if (gesture === 'POINTING' && sq && gameManager.canUserInteractWithBoard()) {
+    const p = gameManager.engine.getPiece(sq)
+    if (p && p.color === gameManager.engine.getTurn() && liftedSquare !== sq) {
+      liftedSquare = sq
+      animationManager?.animatePieceLift(sq, 0.82)
+    }
+  }
+  refreshBoardHighlights()
+}
+
+function handleHandGrabStart(ndcX: number, ndcY: number) {
+  if (showMainMenu.value || !boardManager || !cameraController || !gameManager.canUserInteractWithBoard()) {
+    return
+  }
+  const targetSq = liftedSquare || boardManager.getSquareAtNDC(ndcX, ndcY, cameraController.camera)
+  if (!targetSq) return
+
+  const res = gameManager.selectSquare(targetSq)
+  if (res.action === 'selected') {
+    handDraggingSquare = targetSq
+    animationManager?.animatePieceLift(targetSq, 0.96)
+  }
+}
+
+function handleHandDragMove(ndcX: number, ndcY: number) {
+  if (!handDraggingSquare || !boardManager || !pieceManager || !cameraController) return
+  const obj = pieceManager.getPieceObject(handDraggingSquare)
+  if (!obj) return
+  const pt = boardManager.getWorldPointOnDragPlane(ndcX, ndcY, cameraController.camera)
+  if (!pt) return
+  obj.position.x = THREE.MathUtils.clamp(pt.x, -3.85, 3.85)
+  obj.position.z = THREE.MathUtils.clamp(pt.z, -3.85, 3.85)
+  obj.position.y = 0.96
+  hoveredSquare.value = worldToSquare(obj.position.x, obj.position.z)
+  refreshBoardHighlights()
+}
+
+function handleHandDropRelease(ndcX: number, ndcY: number) {
+  if (!handDraggingSquare || !boardManager || !pieceManager || !cameraController) return
+  const fromSq = handDraggingSquare
+  handDraggingSquare = null
+  liftedSquare = null
+
+  const obj = pieceManager.getPieceObject(fromSq)
+  let dropSq = hoveredSquare.value || boardManager.getSquareAtNDC(ndcX, ndcY, cameraController.camera)
+  if (!dropSq && obj) {
+    dropSq = worldToSquare(obj.position.x, obj.position.z)
+  }
+
+  if (dropSq && gameState.value.legalTargets.includes(dropSq)) {
+    gameManager.attemptMove(fromSq, dropSq)
+  } else {
+    animationManager?.animatePieceReturn(fromSq)
+    gameManager.clearSelection()
+    audioManager.playSfx('illegal')
+  }
+}
+
+function cancelHandGrab(reason: string) {
+  if (handDraggingSquare) {
+    animationManager?.animatePieceReturn(handDraggingSquare)
+    handDraggingSquare = null
+  }
+  if (liftedSquare) {
+    animationManager?.animatePieceReturn(liftedSquare)
+    liftedSquare = null
+  }
+  gameManager.clearSelection()
+  if (reason) {
+    gameManager.setAnnouncement(reason, false)
+  }
+}
+
+// ===== INTERACCIÓN DE RATÓN, TÁCTIL Y TECLADO =====
+function onPointerDown(e: PointerEvent) {
+  if (showMainMenu.value) return
+  pointerDownPos = { x: e.clientX, y: e.clientY }
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (showMainMenu.value || isCameraActive.value || !canvasContainer.value || !boardManager || !cameraController) {
+    return
+  }
+  const rect = canvasContainer.value.getBoundingClientRect()
+  const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1
+  const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1
+  const sq = boardManager.getSquareAtNDC(ndcX, ndcY, cameraController.camera)
+  if (sq !== hoveredSquare.value) {
+    hoveredSquare.value = sq
+    refreshBoardHighlights()
+  }
+}
+
+function onPointerUp(e: PointerEvent) {
+  if (showMainMenu.value || !pointerDownPos || !canvasContainer.value || !boardManager || !cameraController) {
+    return
+  }
+  // Evitar seleccionar casillas cuando el usuario solo estaba rotando OrbitControls
+  const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y)
+  pointerDownPos = null
+  if (moveDist > 8) return
+
+  const rect = canvasContainer.value.getBoundingClientRect()
+  const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1
+  const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1
+  const sq = boardManager.getSquareAtNDC(ndcX, ndcY, cameraController.camera)
+  if (!sq) {
+    gameManager.clearSelection()
+    return
+  }
+  gameManager.selectSquare(sq)
+}
+
+function onKeyDown(e: KeyboardEvent) {
+  if (
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLTextAreaElement ||
+    e.target instanceof HTMLSelectElement
+  ) {
+    return
+  }
+  const key = e.key.toLowerCase()
+  const presets: Record<string, CameraPreset> = {
+    '1': 'classic',
+    '2': 'top',
+    '3': 'cinematic',
+    '4': 'side',
+    '5': 'free',
+    '6': 'follow'
+  }
+  if (presets[key]) {
+    setCameraPreset(presets[key]!)
+    return
+  }
+  if (key === 'r') resetCamera()
+  else if (key === 'f') flipBoard()
+  else if (key === 'm') toggleMute()
+  else if (key === 'z') handleUndo()
+  else if (key === 'h') {
+    showAnalysisPanel.value = true
+    evaluateCurrentPosition().then(() => showBestMoveHint())
+  } else if (key === 'escape') {
+    if (gameState.value.selectedSquare) gameManager.clearSelection()
+    else showMainMenu.value = !showMainMenu.value
+  } else if (e.key === 'ArrowLeft') cameraController?.orbitBy(-0.18)
+  else if (e.key === 'ArrowRight') cameraController?.orbitBy(0.18)
+  else if (e.key === 'ArrowUp') cameraController?.orbitBy(0, -0.1)
+  else if (e.key === 'ArrowDown') cameraController?.orbitBy(0, 0.1)
+  else if (e.key === '+' || e.key === '=') cameraController?.zoomBy(0.88)
+  else if (e.key === '-') cameraController?.zoomBy(1.12)
+}
+
+// ===== CICLO DE VIDA =====
+const unsubscribes: Array<() => void> = []
 
 onMounted(async () => {
   if (!canvasContainer.value) return
 
-  scene = new THREE.Scene()
-  camera = new THREE.PerspectiveCamera(
-    42,
-    canvasContainer.value.clientWidth / canvasContainer.value.clientHeight,
-    0.1,
-    100
-  )
-  // Posición frontal detrás de las Blancas mirando hacia las Negras
-  camera.position.set(0, 7.8, 9.2)
-
-  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
-  renderer.setSize(canvasContainer.value.clientWidth, canvasContainer.value.clientHeight)
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
-  renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.15
-  canvasContainer.value.appendChild(renderer.domElement)
-
-  controls = new OrbitControls(camera, renderer.domElement)
-  controls.enableDamping = true
-  controls.maxPolarAngle = Math.PI / 2.15
-
-  ambientLight = new THREE.AmbientLight(0xffffff, 1.35)
-  scene.add(ambientLight)
-
-  mainLight = new THREE.DirectionalLight(0xfffbeb, 2.4)
-  mainLight.position.set(6, 15, 9)
-  mainLight.castShadow = true
-  mainLight.shadow.mapSize.width = 2048
-  mainLight.shadow.mapSize.height = 2048
-  scene.add(mainLight)
-
-  rimLight = new THREE.DirectionalLight(0x38bdf8, 1.4)
-  rimLight.position.set(-7, 10, -8)
-  scene.add(rimLight)
-
-  raycaster = new THREE.Raycaster()
-  dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.65)
-
-  await loadPieceSTLGeometries()
-  buildBoardWithCoordinates()
-  renderPieces()
-  updateWeatherParticles()
-  updateLightingCycle()
-  initStockfish()
-
-  timerInterval = setInterval(() => {
-    if (showMainMenu.value || chess.isGameOver()) return
-    if (currentTurnColor.value === 'w' && whiteTime.value > 0) whiteTime.value--
-    else if (currentTurnColor.value === 'b' && blackTime.value > 0) blackTime.value--
-  }, 1000)
-
-  window.addEventListener('resize', onResize)
-
-  renderer.setAnimationLoop(() => {
-    if (weatherParticles) {
-      const posAttr = weatherParticles.geometry.getAttribute('position') as
-        | THREE.BufferAttribute
-        | undefined
-      if (posAttr) {
-        const posArray = posAttr.array as Float32Array
-        for (let i = 1; i < posAttr.count * 3; i += 3) {
-          const nextY = (posArray[i] ?? 0) - (selectedWeather.value === 'snow' ? 0.035 : 0.16)
-          posArray[i] = nextY < -1 ? 16 : nextY
-        }
-        posAttr.needsUpdate = true
+  unsubscribes.push(
+    errorManager.subscribe(note => {
+      toasts.value.unshift(note)
+      if (toasts.value.length > 4) toasts.value.pop()
+      setTimeout(() => {
+        toasts.value = toasts.value.filter(t => t.id !== note.id)
+      }, 4500)
+    }),
+    gameManager.subscribe(snap => {
+      gameState.value = snap
+      if (snap.status.isGameOver) {
+        refreshStats()
       }
-    }
-    controls.update()
-    renderer.render(scene, camera)
+      if (showAnalysisPanel.value && !evaluatingPosition.value) {
+        evaluateCurrentPosition()
+      }
+    }),
+    authManager.subscribe(user => {
+      currentUser.value = user
+    })
+  )
+
+  gameManager.setPuzzleMoveInterceptor(move => {
+    handlePuzzleMovePlayed(move)
   })
+
+  // Inicializar escena 3D modular
+  sceneManager = new ThreeSceneManager(canvasContainer.value, settingsManager)
+  cameraController = new CameraController(canvasContainer.value, sceneManager.renderer.domElement)
+  cameraController.setReducedMotion(settingsState.value.reducedMotion)
+  sceneManager.setCamera(cameraController.camera)
+
+  boardManager = new ChessBoardManager(sceneManager.scene, settingsState.value.scenario)
+  boardManager.setCoordinatesVisible(settingsState.value.showCoordinates)
+
+  pieceManager = new ChessPieceManager(boardManager.boardGroup)
+  const quality = settingsManager.getEffectiveQuality()
+  pieceManager.setLodMode(quality.useLowPolyLod, quality.clearcoatEnabled)
+  pieceManager.setSkin(settingsState.value.pieceSkin, settingsState.value.holographicMode)
+  pieceManager.setProgressCallback(pct => {
+    modelLoadProgress.value = pct
+  })
+
+  animationManager = new AnimationManager(boardManager.boardGroup, pieceManager)
+  animationManager.configure(settingsState.value.animationSpeed, settingsState.value.reducedMotion)
+
+  gameManager.attachVisuals({
+    syncBoardFromEngine: animateEntrance => {
+      pieceManager?.syncBoardPieces(gameManager.engine.getBoardPieces())
+      if (animateEntrance) animationManager?.animateBoardEntrance()
+      refreshBoardHighlights()
+    },
+    animateMove: (move, onComplete) => {
+      if (animationManager) animationManager.animateMove(move, onComplete)
+      else onComplete()
+    },
+    updateHighlights: () => refreshBoardHighlights(),
+    focusCameraOnSquare: sq => {
+      const w = squareToWorld(sq)
+      cameraController?.focusOnWorldPoint(new THREE.Vector3(w.x, 0.2, w.z), true)
+    },
+    setCameraSide: side => {
+      cameraController?.setSide(side, true)
+    }
+  })
+
+  // Renderizado inmediato con geometría procedural + carga progresiva de GLB/STL optimizados
+  pieceManager.syncBoardPieces(gameManager.engine.getBoardPieces())
+  refreshBoardHighlights()
+
+  sceneManager.addFrameHook((delta, _elapsed, xrFrame) => {
+    pieceManager?.updateHologramTime(delta)
+    animationManager?.update(delta)
+    cameraController?.update(delta)
+    if (sceneManager && xrFrame) {
+      updateArHitTest(sceneManager.renderer, xrFrame)
+    }
+  })
+
+  sceneManager.startLoop((w, h) => {
+    cameraController?.resize(w, h)
+  })
+
+  window.addEventListener('keydown', onKeyDown)
+
+  // Tareas asíncronas en paralelo (carga progresiva de modelos, Stockfish 18, WebXR, sesión usuario)
+  Promise.allSettled([
+    pieceManager.loadModelsProgressive(quality.useLowPolyLod).then(() => {
+      modelLoadProgress.value = 100
+    }),
+    aiManager.init().then(() => {
+      engineName.value = aiManager.getEngineName()
+    }),
+    checkArSupport(),
+    authManager.restoreSession().then(user => {
+      if (user) {
+        multiplayerManager.setAuthToken(authManager.getToken())
+        if (user.preferencias) applySettingsPatch(user.preferencias)
+      }
+      return refreshStats()
+    })
+  ])
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', onResize)
-  if (timerInterval) clearInterval(timerInterval)
-  if (renderer) renderer.setAnimationLoop(null)
-  if (stockfishWorker) stockfishWorker.terminate()
+  window.removeEventListener('keydown', onKeyDown)
+  unsubscribes.forEach(fn => fn())
+  gameManager.dispose()
+  multiplayerManager.disconnect()
+  aiManager.dispose()
+  audioManager.dispose()
+  animationManager?.dispose()
+  pieceManager?.dispose()
+  boardManager?.dispose()
+  cameraController?.dispose()
+  sceneManager?.dispose()
 })
 </script>
 
@@ -1089,426 +1182,197 @@ onBeforeUnmount(() => {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  font-family: system-ui, -apple-system, sans-serif;
   color: #f8fafc;
+  font-family: system-ui, -apple-system, sans-serif;
 }
 
 .canvas-holder {
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
-/* ESTILOS DEL MENÚ PRINCIPAL RESTAURADO */
-.menu-overlay {
+.loading-pill {
   position: fixed;
-  inset: 0;
-  background: rgba(3, 7, 18, 0.78);
-  backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
-
-.menu-card {
-  width: 440px;
-  max-width: 92vw;
-  max-height: 92vh;
-  overflow-y: auto;
-  background: #0b1120;
-  border: 1px solid #d97706;
-  border-radius: 14px;
-  padding: 20px 24px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85);
-}
-
-.guest-box {
-  border: 1px solid #1e293b;
+  bottom: 16px;
+  right: 16px;
+  z-index: 260;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid #f59e0b;
   border-radius: 12px;
-  padding: 14px;
-  text-align: center;
-  background: rgba(15, 23, 42, 0.65);
+  padding: 8px 12px;
+  font-size: 0.78rem;
+  min-width: 210px;
 }
 
-.guest-title {
-  margin: 0 0 10px 0;
-  font-family: Georgia, serif;
-  font-size: 0.95rem;
-  color: #f8fafc;
+.loading-track {
+  margin-top: 5px;
+  height: 6px;
+  border-radius: 999px;
+  background: #1e293b;
+  overflow: hidden;
 }
 
-.btn-auth {
-  width: 100%;
-  padding: 10px;
-  background: #b45309;
-  color: #fff;
-  border: none;
-  border-radius: 8px;
-  font-weight: 700;
-  cursor: pointer;
+.loading-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #10b981);
+  transition: width 0.25s ease;
 }
 
-.menu-divider {
-  border: none;
-  border-top: 1px solid #cbd5e1;
-  margin: 16px 0;
-}
-
-.menu-field {
-  margin-bottom: 12px;
-}
-
-.menu-field label {
-  display: block;
-  font-family: Georgia, serif;
-  font-size: 0.88rem;
-  color: #94a3b8;
-  margin-bottom: 5px;
-}
-
-.menu-select {
-  width: 100%;
-  padding: 10px 12px;
-  background: #172033;
-  color: #f8fafc;
-  border: 1px solid #334155;
-  border-radius: 8px;
-  font-size: 0.92rem;
-}
-
-.menu-buttons {
+.toast-stack {
+  position: fixed;
+  top: 66px;
+  right: 14px;
+  z-index: 350;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: 16px;
+  gap: 6px;
+  max-width: 320px;
+  pointer-events: none;
 }
 
-.mode-btn {
-  width: 100%;
-  padding: 12px;
-  border: none;
-  border-radius: 8px;
-  color: #ffffff;
-  font-weight: 700;
-  font-size: 0.95rem;
-  cursor: pointer;
-  transition: filter 0.15s;
-}
-
-.mode-btn:hover {
-  filter: brightness(1.12);
-}
-
-.btn-bot {
-  background: #d97706;
-}
-.btn-online {
-  background: #2563eb;
-}
-.btn-puzzle {
-  background: #059669;
-}
-.btn-local {
-  background: #475569;
-}
-
-.spectate-row {
-  display: flex;
-  gap: 10px;
-  margin-top: 14px;
-}
-
-.room-input {
-  flex: 1;
-  padding: 10px 12px;
-  background: #172033;
-  border: 1px solid #334155;
-  border-radius: 8px;
-  color: #f8fafc;
-}
-
-.btn-spectate {
-  padding: 10px 16px;
-  background: #7e22ce;
-  color: #ffffff;
-  border: none;
-  border-radius: 8px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-/* HUD Y BARRA SUPERIOR */
-.top-bar {
-  position: absolute;
-  top: 12px;
-  left: 16px;
-  right: 16px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 10px 18px;
-  background: rgba(10, 15, 29, 0.86);
-  border: 1px solid rgba(251, 191, 36, 0.45);
-  border-radius: 12px;
-  backdrop-filter: blur(10px);
-  z-index: 20;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.brand h1 {
-  font-size: 1rem;
-  color: #fbbf24;
-  margin: 0;
-}
-
-.turn-pill {
-  padding: 4px 12px;
-  border-radius: 999px;
-  font-size: 0.76rem;
-  font-weight: 700;
-}
-
-.white-turn {
-  background: rgba(16, 185, 129, 0.2);
-  border: 1px solid #10b981;
-  color: #6ee7b7;
-}
-
-.black-turn {
-  background: rgba(245, 158, 11, 0.25);
-  border: 1px solid #f59e0b;
-  color: #fde68a;
-}
-
-.mode-tag {
+.toast {
+  padding: 9px 12px;
+  border-radius: 10px;
   font-size: 0.78rem;
-  color: #93c5fd;
+  background: rgba(15, 23, 42, 0.95);
+  border-left: 4px solid #38bdf8;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.toast.success {
+  border-left-color: #10b981;
 }
 
-.bg-selector,
-.btn {
-  padding: 7px 11px;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.4);
-  background: rgba(15, 23, 42, 0.9);
-  color: #f8fafc;
-  font-size: 0.8rem;
-  cursor: pointer;
+.toast.warning {
+  border-left-color: #f59e0b;
 }
 
-.btn-menu {
-  border-color: #d97706;
-  background: rgba(217, 119, 6, 0.25);
-  color: #fde68a;
-  font-weight: 700;
-}
-
-.btn.active {
-  border-color: #fbbf24;
-  background: rgba(251, 191, 36, 0.2);
-  color: #fde68a;
+.toast.error {
+  border-left-color: #ef4444;
 }
 
 .clock-banner {
   position: absolute;
-  top: 72px;
+  top: 62px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
-  gap: 24px;
   align-items: center;
-  padding: 7px 22px;
-  background: rgba(15, 23, 42, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  gap: 16px;
+  padding: 6px 16px;
   border-radius: 999px;
-  font-size: 0.86rem;
-  z-index: 20;
+  background: rgba(9, 14, 28, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  z-index: 35;
+  max-width: 94vw;
+  font-size: 0.82rem;
 }
 
-.voice-status {
+.clock-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: #cbd5e1;
+}
+
+.clock-side.active {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+}
+
+.clock-side strong {
+  font-family: ui-monospace, monospace;
+}
+
+.status-text {
   color: #34d399;
   font-weight: 700;
-}
-
-/* PLANILLA DE TORNEO */
-.tournament-sheet {
-  position: absolute;
-  top: 122px;
-  right: 18px;
-  width: 290px;
-  max-height: calc(100vh - 145px);
-  background: #f8f5eb;
-  color: #1c1917;
-  border: 2px solid #78350f;
-  border-radius: 10px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
-  display: flex;
-  flex-direction: column;
-  z-index: 20;
+  white-space: nowrap;
   overflow: hidden;
-  font-family: 'Courier New', Courier, monospace;
+  text-overflow: ellipsis;
+  max-width: 340px;
 }
 
-.sheet-header {
-  padding: 10px 12px;
-  background: #efe9d5;
-  border-bottom: 2px solid #78350f;
-}
-
-.sheet-header h2 {
-  margin: 0 0 6px 0;
-  font-size: 0.9rem;
-  text-align: center;
-}
-
-.sheet-meta {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  font-size: 0.7rem;
-}
-
-.sheet-result {
-  margin-top: 6px;
-  padding-top: 4px;
-  border-top: 1px dashed #a8a29e;
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.7rem;
-  font-weight: 700;
-}
-
-.sheet-table-wrapper {
-  overflow-y: auto;
-  flex: 1;
-}
-
-.sheet-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.78rem;
-}
-
-.sheet-table th {
-  background: #d6cebf;
-  border: 1px solid #57534e;
-  padding: 4px;
-  position: sticky;
-  top: 0;
-}
-
-.sheet-table td {
-  border: 1px solid #78716c;
-  padding: 3px 8px;
-  height: 21px;
-}
-
-.move-num {
-  width: 34px;
-  text-align: center;
-  background: #e7e0d0;
-  font-weight: 700;
-}
-
-.move-cell {
-  width: 42%;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-/* HUD CÁMARA */
-.hand-hud {
+.inline-banner {
   position: absolute;
-  bottom: 16px;
-  left: 16px;
-  width: 275px;
-  background: rgba(10, 15, 29, 0.92);
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  border-radius: 12px;
-  padding: 10px;
-  z-index: 20;
-}
-
-.video-wrapper {
-  position: relative;
-  width: 100%;
-  height: 170px;
-  border-radius: 8px;
-  overflow: hidden;
-  border: 1px solid #38bdf8;
-}
-
-.webcam-video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transform: scaleX(-1);
-}
-
-.skeleton-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.hud-info p {
-  margin: 4px 0;
-  font-size: 0.78rem;
-}
-
-.badge-gesture {
-  color: #38bdf8;
-  font-weight: 700;
-}
-.gold-text {
-  color: #fbbf24;
-  font-weight: 700;
-}
-.help-tip {
-  font-size: 0.71rem !important;
-  color: #cbd5e1;
-  line-height: 1.35;
-}
-
-.hand-cursor {
-  position: fixed;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  border: 2px solid #38bdf8;
-  background: rgba(56, 189, 248, 0.25);
-  transform: translate(-50%, -50%);
+  top: 106px;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  z-index: 99;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid #fbbf24;
+  z-index: 36;
+  max-width: 92vw;
+  font-size: 0.82rem;
 }
 
-.hand-cursor.fist {
-  border-color: #f59e0b;
-  background: rgba(245, 158, 11, 0.55);
-  transform: translate(-50%, -50%) scale(0.88);
-  box-shadow: 0 0 20px #f59e0b;
+.draw-banner {
+  border-color: #38bdf8;
 }
 
-.hand-cursor.open_hand {
+.puzzle-banner {
   border-color: #10b981;
-  background: rgba(16, 185, 129, 0.45);
+}
+
+.p-fb {
+  color: #cbd5e1;
+}
+
+.banner-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.b-btn {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.b-btn.gold {
+  background: #d97706;
+  border-color: #f59e0b;
+}
+
+.b-btn.green {
+  background: #059669;
+  border-color: #10b981;
+}
+
+.b-btn.blue {
+  background: #2563eb;
+  border-color: #60a5fa;
+}
+
+.b-btn.red {
+  background: #dc2626;
+  border-color: #ef4444;
+}
+
+@media (max-width: 820px) {
+  .clock-banner {
+    top: 108px;
+    gap: 8px;
+    padding: 5px 10px;
+    font-size: 0.74rem;
+  }
+
+  .status-text {
+    display: none;
+  }
 }
 </style>

@@ -1,327 +1,293 @@
-# ⚡ Ajedrez Mágico 3D Interactivo
+# ⚡ Harry Potter 3D Chess — Ajedrez Mágico 3D Interactivo
 
-Aplicación web interactiva de **Ajedrez en 3D** inspirada en el universo mágico de *Harry Potter* (Hogwarts), construida con **Nuxt 4, Vue 3 y Three.js**. Combina la experiencia clásica y competitiva del ajedrez —validación oficial de reglas con `chess.js`, motor de inteligencia artificial **Stockfish**, relojes por modalidad, puzzles históricos, planilla oficial de torneo y arquitectura multijugador con **Socket.io + MongoDB**— con **interacción natural mediante visión por computadora** (**MediaPipe Hand Landmarker** de 21 puntos en tiempo real), **materiales físicos realistas (PBR)** y módulos preparados para **shaders holográficos** y **Realidad Aumentada (WebXR)**.
+Videojuego web de **Ajedrez en 3D** inspirado en el universo mágico de *Hogwarts*, construido con **Nuxt 4, Vue 3, TypeScript, Three.js, GSAP, Stockfish 18 (WASM local), MediaPipe Hand Landmarker, WebXR AR, Socket.io y MongoDB**.
 
 ---
 
 ## Tabla de Contenidos
 
-1. [Visión General](#-1-visión-general)
-2. [Historia y Evolución del Proyecto](#-2-historia-y-evolución-del-proyecto)
-3. [Arquitectura del Sistema](#-3-arquitectura-del-sistema)
-4. [Características Implementadas en Detalle](#-4-características-implementadas-en-detalle)
-5. [Stack Tecnológico](#-5-stack-tecnológico)
-6. [Estructura del Proyecto](#-6-estructura-del-proyecto)
-7. [Requisitos e Instalación](#-7-requisitos-e-instalación)
-8. [Ejecución en Desarrollo y Producción](#-8-ejecución-en-desarrollo-y-producción)
-9. [Referencia de API y Eventos Socket.io](#-9-referencia-de-api-y-eventos-socketio)
-10. [Guía Rápida de Juego (Gestos y Controles)](#-10-guía-rápida-de-juego-gestos-y-controles)
+1. [Arquitectura Modular](#1-arquitectura-modular)
+2. [Tecnologías y Stack](#2-tecnologías-y-stack)
+3. [Instalación y Requisitos](#3-instalación-y-requisitos)
+4. [Variables de Entorno](#4-variables-de-entorno)
+5. [Configuración de MongoDB](#5-configuración-de-mongodb)
+6. [Ejecución del Frontend y Servidor Socket.io](#6-ejecución-del-frontend-y-servidor-socketio)
+7. [Configuración de Stockfish 18 Local](#7-configuración-de-stockfish-18-local)
+8. [Control por Gestos con MediaPipe](#8-control-por-gestos-con-mediapipe)
+9. [Compatibilidad de Realidad Aumentada (WebXR)](#9-compatibilidad-de-realidad-aumentada-webxr)
+10. [Optimización de Activos 3D (STL → GLB + LOD)](#10-optimización-de-activos-3d-stl--glb--lod)
+11. [Seguridad Implementada](#11-seguridad-implementada)
+12. [API REST y Eventos Socket.io](#12-api-rest-y-eventos-socketio)
+13. [Scripts y Pruebas Automatizadas](#13-scripts-y-pruebas-automatizadas)
+14. [Despliegue en Producción](#14-despliegue-en-producción)
 
 ---
 
-## 🔮 1. Visión General
+## 1. Arquitectura Modular
 
-El objetivo del proyecto es llevar un tablero de ajedrez tridimensional en la web hacia una experiencia inmersiva y modular sin sacrificar la precisión reglamentaria ni la accesibilidad:
-
-- **En PC con cámara web:** El jugador puede levantar, agarrar, arrastrar en el espacio 3D y soltar las piezas utilizando únicamente los gestos naturales de su mano capturados localmente en GPU, viendo en pantalla el esqueleto completo de **21 puntos articulares** y escuchando retroalimentación por voz.
-- **Accesibilidad garantizada:** Si el usuario no dispone de cámara o prefiere controles tradicionales, el ratón y la pantalla táctil permanecen activos en todo momento compartiendo exactamente el mismo motor de validación.
-- **Privacidad y rendimiento:** El análisis de video de MediaPipe y el cálculo táctico de Stockfish (vía Web Worker) se ejecutan **100% en el navegador del cliente**, sin transmitir imágenes de la cámara a ningún servidor externo.
-
----
-
-## 📜 2. Historia y Evolución del Proyecto
-
-El desarrollo del proyecto se llevó a cabo de forma incremental a través de **4 fases principales**, conservando en cada etapa la estabilidad del motor base:
-
-### Fase 1 — Motor Base 3D y Reglas de Ajedrez
-- Inicialización del proyecto sobre **Nuxt 4** y **Vue 3**.
-- Creación del escenario tridimensional con **Three.js** (`PerspectiveCamera`, `OrbitControls` con amortiguación y selección espacial mediante `Raycaster`).
-- Integración de **`chess.js`** como autoridad única para validar movimientos legales, turnos, capturas, enroques, coronaciones, jaque, jaque mate, tablas y carga de posiciones en formato **FEN**.
-- Modelado y carga de las 6 piezas del ajedrez en formato **`.stl`** (`peon.stl`, `torre.stl`, `caballo.stl`, `alfil.stl`, `reina.stl`, `rey.stl`) mediante `STLLoader`, acompañadas de transiciones suaves con **GSAP**.
-
-### Fase 2 — Ambientación de Hogwarts, IA Stockfish, Audio, Autenticación y Multijugador
-- **Inteligencia Artificial (`public/ia-worker.js`):** Incorporación del motor **Stockfish** dentro de un *Web Worker* dedicado utilizando comandos del protocolo **UCI** (`position fen`, `go depth` / `go movetime`, `Skill Level` y parámetros de personalidad) para calcular jugadas de las piezas negras sin congelar la interfaz 3D.
-- **Inmersión audiovisual:**
-  - Sistema de partículas 3D (`THREE.BufferGeometry` + `THREE.Points`) para simular tormenta de nieve o lluvia sobre el tablero.
-  - Ciclos de iluminación ambiental y direccional.
-  - Efectos de sonido en `public/sounds/` (`move.mp3`, `capture.mp3`, `check.mp3`, `gameover.mp3`) y narrador de voz en español (`es-MX`) mediante la **Web Speech API** (`window.speechSynthesis`).
-- **Backend API en Nuxt Nitro (`server/api/`):**
-  - Registro e inicio de sesión de usuarios (`register.js`, `login.js`, `user.js`) respaldados por **MongoDB + Mongoose**, contraseñas cifradas con **`bcryptjs`** y autenticación por tokens **`JWT`**, conectados al componente `AuthModal.vue`.
-  - Endpoints para acertijos temáticos (`/api/puzzles`) y consulta de las últimas partidas registradas (`/api/historial`).
-- **Servidor Multijugador en Tiempo Real (`server.js`):**
-  - Servidor **Express + Socket.io** (puerto `3001`) con cola de emparejamiento (*matchmaking*) segmentada por ritmo de tiempo, asignación aleatoria e individual de color (`tuColor: 'w' | 'b'`) para cada jugador, retransmisión de jugadas en vivo, modo espectador por código de sala y guardado de partidas finalizadas en MongoDB.
-
-### Fase 3 — Arquitectura Modular Interactiva (MediaPipe, Shaders Holográficos y WebXR)
-- Reestructuración por capas (*Entrada → Interpretación → Juego → Presentación → AR*) y aislamiento de renderizado en cliente con `<ClientOnly>` en `app/app.vue` para compatibilidad total con Vite Node, WebGL y APIs de hardware del navegador.
-- Creación de tres *composables* independientes en `app/composables/`:
-  1. **`useHandTracking.ts`:** Integración inicial de `@mediapipe/tasks-vision` con aceleración GPU y suavizado exponencial (EMA).
-  2. **`useHologramShader.ts`:** Materiales `THREE.ShaderMaterial` en GLSL con cálculo de bordes luminosos **Fresnel**, líneas de escaneo horizontales (*scanlines*) animadas por tiempo y resaltado cian de selección.
-  3. **`useWebXR.ts`:** Gestión de sesiones de Realidad Aumentada (`immersive-ar` con `hit-test` y `dom-overlay`) para detectar mesas o superficies reales en móviles Android compatibles y anclar el grupo 3D del tablero a escala real.
-
-### Fase 4 — Mano Completa de 21 Puntos (Agarrar y Arrastrar), Materiales PBR, Coordenadas 3D y Planilla Oficial (Estado Actual)
-- **Mecánica gestual completa de 3 estados en `useHandTracking.ts`:**
-  - Dibujo en vivo del esqueleto completo de la mano (21 puntos y conexiones falángicas/palmares) sobre un `<canvas>` superpuesto a la vista previa de la cámara.
-  - Evolución hacia una interacción física natural: **Apuntar con el índice (`POINTING`)** para hacer levitar la pieza → **Cerrar el puño (`FIST`)** para agarrarla y arrastrarla libremente sobre el tablero → **Abrir la mano (`OPEN_HAND`)** para soltarla y confirmar la jugada (o devolverla suavemente a su origen con GSAP si el movimiento es ilegal).
-- **Corrección geométrica y eliminación de *Z-Fighting*:**
-  - Separación exacta de planos en el eje `Y` y configuración de `polygonOffset` entre el marco base de madera (`y = -0.18`), el filete dorado decorativo (`y = -0.065`), las 64 casillas (`y = 0.02`) y las placas de coordenadas **`A-H`** y **`1-8`** (`y = 0.095`) generadas dinámicamente con `THREE.CanvasTexture`.
-- **Orientación Cara a Cara y Realismo Físico PBR (`MeshPhysicalMaterial`):**
-  - Conversión de los modelos `.stl` de `Z-up` a `Y-up`, centrado de base sobre pedestales torneados con anillos metálicos dorados y orientación enfrentada entre Blancas y Negras (incluyendo el botón `🔄 Invertir Giro Piezas` para rotar 90° al instante).
-  - Materiales físicos con barniz `clearcoat`: **Marfil Imperial pulido** (`#fdfaf1`) para Blancas y **Ébano / Bronce bruñido** (`#3b2314`) para Negras, renderizados con sombras suaves `PCFSoftShadowMap` y mapeo tonal `ACESFilmicToneMapping`.
-- **Escenarios de Hogwarts y Planilla Oficial de Torneo:**
-  - Selector instantáneo de escenarios de fondo (`Gran Comedor`, `Castillo Nocturno`, `Cabaña de Hagrid` en `.webp` y `Espacio Estrellado`).
-  - Incorporación de una **Planilla Oficial de Torneo** lateral que anota automáticamente cada jugada blanca y negra en notación algebraica estándar (SAN) junto con los metadatos del duelo y casillas de resultado.
-
----
-
-## 🏗️ 3. Arquitectura del Sistema
-
-La aplicación separa estrictamente la captura de entradas (ratón/táctil o gestos de cámara), la validación reglamentaria (`chess.js`) y la representación visual (`Three.js` + `GSAP`):
-
-```mermaid
-flowchart TD
-    subgraph Entrada["Capa de Entrada e Interpretación"]
-        Mouse["🖱️ Ratón / Pantalla Táctil"]
-        Webcam["📷 Webcam + MediaPipe (21 Landmarks)"]
-        HandComp["useHandTracking.ts\nFiltro EMA + Clasificador POINTING / FIST / OPEN_HAND"]
-        Webcam --> HandComp
-    end
-
-    subgraph Control["Capa de Juego y Estado (TableroJuego.vue)"]
-        Controller["Controlador Central de Interacción\nRaycaster NDC + Plano de Arrastre 3D"]
-        ChessJS["♟️ chess.js\nValidación de Reglas, FEN, Historial SAN y Fin de Juego"]
-        Stockfish["🤖 Web Worker (/ia-worker.js)\nMotor Stockfish UCI"]
-        Clocks["⏱️ Relojes (Bullet / Blitz / Estándar / Rápido)\n+ Planilla Oficial de Torneo"]
-    end
-
-    subgraph Visual["Capa de Presentación 3D y Audio"]
-        ThreeJS["🎨 Three.js WebGLRenderer\nMateriales PBR + Coordenadas A-H/1-8 + Clima 3D"]
-        GSAP["✨ GSAP\nLevitación, Arrastre y Retorno Suave"]
-        Voice["🔊 Web Speech API + Audio MP3"]
-        Extras["Módulos Opcionales:\nuseHologramShader.ts (GLSL) | useWebXR.ts (AR)"]
-    end
-
-    subgraph Backend["Capa de Datos y Multijugador"]
-        NitroAPI["🔐 Nuxt Nitro API (/api/auth, /api/puzzles, /api/historial)"]
-        SocketServer["🌐 Express + Socket.io (server.js :3001)"]
-        MongoDB[("🍃 MongoDB (Mongoose)\nColecciones: usuarios, partidas")]
-    end
-
-    Mouse --> Controller
-    HandComp --> Controller
-    Controller <--> ChessJS
-    ChessJS <--> Stockfish
-    ChessJS --> Clocks
-    Controller --> ThreeJS
-    ThreeJS <--> GSAP
-    Controller --> Voice
-    ThreeJS -.-> Extras
-    Controller -.-> NitroAPI
-    Controller -.-> SocketServer
-    NitroAPI --> MongoDB
-    SocketServer --> MongoDB
-```
-
----
-
-## ✨ 4. Características Implementadas en Detalle
-
-### 4.1. Seguimiento de Mano Completa (21 Puntos) y Mecánica de Gestos
-Implementado en `app/composables/useHandTracking.ts` y conectado a `app/components/TableroJuego.vue`:
-
-| Gesto | Detección Biomecánica (Landmarks MediaPipe) | Acción en el Tablero 3D | Retroalimentación |
-| :--- | :--- | :--- | :--- |
-| **`POINTING`** *(Índice apuntando)* | Dedo índice extendido (`lm[8]` vs `lm[6]` respecto a muñeca `lm[0]`) y dedos medio/anular plegados. Seguimiento sobre `lm[8]`. | Al pasar sobre una pieza del turno actual, la pieza **levita suavemente** hasta `y = 0.85` con efecto `back.out`. | Casilla resaltada en ámbar, esqueleto azul cian con punta del índice en verde. |
-| **`FIST`** *(Mano cerrada / Puño)* | Los 4 dedos (índice, medio, anular y meñique) cerrados hacia la palma durante ≥ 3 fotogramas consecutivos. Seguimiento estable sobre el centro palmar (`lm[9]`). | **Agarra la pieza** (`y = 0.95`), calcula e ilumina en azul todas las casillas destino legales y **arrastra la pieza en tiempo real** sobre el plano horizontal del tablero. | Anuncio visual y por voz: **"Pieza seleccionada"**. Esqueleto y cursor cambian a dorado (`✊`). |
-| **`OPEN_HAND`** *(Mano abierta)* | Al menos 3 dedos extendidos simultáneamente durante ≥ 3 fotogramas mientras se sostiene una pieza. | **Suelta la pieza** en la casilla bajo la posición 3D. Si `chess.js` aprueba la jugada, actualiza el tablero; si es ilegal, regresa suavemente a su casilla de origen con GSAP. | Si es válida, anuncia visualmente y por voz: **"Pieza movida"**. Cursor cambia a verde (`🖐️`). |
-
-- **Suavizado exponencial (EMA):** Aplica un factor `smoothingFactor = 0.32` y sensibilidad configurable (`1.35x` desde el centro de cámara con inversión espejo `1 - x`) para eliminar el temblor natural del pulso sin introducir latencia perceptible.
-
-### 4.2. Tablero 3D sin *Z-Fighting*, Coordenadas y Materiales PBR
-- **Jerarquía vertical limpia:**
-  - Marco exterior de madera noble (`9.6 × 0.20 × 9.6`) en `y = -0.18` con `polygonOffset`.
-  - Filete interior dorado (`8.22 × 0.14 × 8.22`) en `y = -0.065`.
-  - 64 casillas independientes (`1.0 × 0.14 × 1.0`) en `y = 0.02` con resaltado cromático para pieza seleccionada (verde esmeralda), jugadas legales (azul cielo) y casilla apuntada (ámbar).
-  - 32 placas de coordenadas (`A–H` en bordes frontal/trasero y `1–8` en bordes laterales) en `y = 0.095` generadas por `THREE.CanvasTexture`.
-- **Piezas de alto realismo (`THREE.MeshPhysicalMaterial`):**
-  - **Blancas:** Marfil Imperial pulido (`#fdfaf1`, `clearcoat: 0.9`, `roughness: 0.16`, `reflectivity: 0.95`) sobre pedestal claro con anillo de oro viejo.
-  - **Negras:** Ébano real y Bronce bruñido (`#3b2314`, `clearcoat: 0.95`, `metalness: 0.35`, `emissive: #1c0f08`) sobre pedestal oscuro con anillo dorado brillante.
-  - **Iluminación cinematográfica:** Luz ambiental + luz principal cálida con sombras `2048×2048` (`PCFSoftShadowMap`) + contraluz de contorno (*rim light*) + `ACESFilmicToneMapping`.
-
-### 4.3. Menú Principal, Modos de Juego y Ambientación
-- **4 Modalidades de Reloj:**
-  - *Bullet* (3 minutos / `180s`), *Blitz* (5 minutos / `300s`), *Estándar* (10 minutos / `600s`) y *Rápido* (15 minutos / `900s`).
-- **4 Modos de Partida + Espectador:**
-  1. **Jugar vs Bot IA (Stockfish):** Duelo contra el motor Stockfish ejecutándose en `public/ia-worker.js`.
-  2. **Buscar Partida Online (Socket.io):** Modo preparado para emparejamiento en red (con práctica activa mientras enlaza).
-  3. **Resolver Puzzles Históricos:** Carga posiciones tácticas legendarias en formato FEN, incluyendo *La Partida de la Ópera (Morphy, 1858)*, *La Inmortal de Anderssen (1851)* y *El Sacrificio de Dama de Judit Polgár*.
-  4. **Duelo Local (2 Jugadores):** Partida presencial alternando turnos en el mismo dispositivo (con gestos o ratón).
-  5. **Observar Partida:** Ingreso por código de sala online.
-- **Clima, Ciclo Horario y Escenarios Temáticos:**
-  - **Clima 3D:** *Tormenta de Nieve (Hogwarts)*, *Lluvia Nocturna* y *Cielo Despejado Mágico*.
-  - **Ciclo Horario:** *Medianoche Lúgubre*, *Atardecer Dorado* y *Mediodía Soleado*.
-  - **Fondos seleccionables en vivo:** *Gran Comedor* (`/gran_comedor.webp`), *Castillo Nocturno* (`/castillo.webp`), *Cabaña de Hagrid* (`/casa_de_hagrid.webp`) y *Espacio Estrellado*.
-
-### 4.4. Planilla Oficial de Torneo
-- Panel lateral con estética de planilla física de torneo oficial (`I TORNEO DE AJEDREZ 3D`) que muestra:
-  - Modalidad activa, fecha actual, nombre del jugador con Blancas y jugador con Negras.
-  - Casillas de verificación automática del resultado (*Blancas*, *Negras*, *Tablas*) al concluir la partida.
-  - Tabla numerada a 3 columnas (`#`, `Blanca`, `Negra`) sincronizada en tiempo real con `chess.history()`.
-
----
-
-## 🛠️ 5. Stack Tecnológico
-
-| Categoría | Tecnología | Versión | Rol en el Proyecto |
-| :--- | :--- | :--- | :--- |
-| **Framework Web** | Nuxt / Vue / Vue Router | `^4.4.4` / `^3.5.33` | Arquitectura reactiva, cliente SPA/SSR híbrido y servidor API Nitro |
-| **Motor 3D** | Three.js (`@types/three`) | `^0.184.0` | Escena WebGL, materiales PBR, luces, sombras, `STLLoader`, `GLTFLoader` y `OrbitControls` |
-| **Animaciones** | GSAP | `^3.15.0` | Interpolación fluida de levitación, movimientos de piezas, retorno y transiciones de cámara |
-| **Visión Artificial** | `@mediapipe/tasks-vision` | `^0.10.18` | Detección local en GPU de los 21 puntos de la mano (`HandLandmarker`) |
-| **Reglas e IA** | `chess.js` / `stockfish` | `^1.4.0` / `^18.0.8` | Validación oficial de ajedrez (FEN/SAN) y motor táctico UCI en Web Worker |
-| **Tiempo Real** | `express` + `socket.io` | `^5.2.1` / `^4.8.3` | Servidor de salas multijugador, *matchmaking* y modo espectador (`server.js`) |
-| **Base de Datos y Auth** | `mongoose`, `bcryptjs`, `jsonwebtoken` | `^9.7.0` / `^3.0.3` / `^9.0.3` | Persistencia de usuarios y partidas en MongoDB, hash de contraseñas y tokens JWT |
-
----
-
-## 📂 6. Estructura del Proyecto
+El proyecto separa estrictamente la lógica reglamentaria del ajedrez, la presentación 3D, la IA, el control gestual/AR, la red multijugador y la persistencia mediante **15 managers independientes** sin dependencias circulares:
 
 ```text
 ajedrez/
+├── shared/chess/
+│   ├── types.ts                     # Contratos TypeScript compartidos cliente/servidor
+│   ├── ChessEngine.ts               # Motor lógico autoritativo sobre chess.js (reglas completas)
+│   ├── elo.ts                       # Cálculo ELO, niveles XP, catálogo de logros y reto diario
+│   └── puzzles.ts                   # 16 puzzles (Mate en 1, 2, 3, tácticas y finales) validados
 ├── app/
-│   ├── app.vue                              # Punto de entrada raíz con <ClientOnly> y tipografía MedievalSharp
-│   ├── components/
-│   │   ├── TableroJuego.vue                 # Núcleo 3D, menú, relojes, planilla de torneo, Stockfish y gestos
-│   │   └── AuthModal.vue                    # Modal de inicio de sesión y registro conectado a /api/auth/*
-│   └── composables/
-│       ├── useHandTracking.ts               # MediaPipe Hand Landmarker (21 puntos), esqueleto 2D y gestos
-│       ├── useHologramShader.ts             # Shaders GLSL (Fresnel + Scanlines) para estilo holográfico
-│       └── useWebXR.ts                      # Sesiones WebXR immersive-ar con detección de superficies (hit-test)
-├── public/
-│   ├── models/                              # Geometrías 3D estáticas de las piezas (.stl)
-│   │   ├── peon.stl
-│   │   ├── torre.stl
-│   │   ├── caballo.stl
-│   │   ├── alfil.stl
-│   │   ├── reina.stl
-│   │   └── rey.stl
-│   ├── sounds/                              # Efectos sonoros de partida (.mp3)
-│   │   ├── move.mp3
-│   │   ├── capture.mp3
-│   │   ├── check.mp3
-│   │   └── gameover.mp3
-│   ├── gran_comedor.webp                    # Escenario de fondo: Gran Comedor de Hogwarts
-│   ├── castillo.webp                        # Escenario de fondo: Castillo Nocturno
-│   ├── casa_de_hagrid.webp                  # Escenario de fondo: Cabaña de Hagrid
-│   └── ia-worker.js                         # Web Worker que ejecuta Stockfish.js mediante protocolo UCI
+│   ├── core/
+│   │   ├── GameManager.ts           # Coordinador central de partidas, turnos y relojes
+│   │   ├── ThreeSceneManager.ts     # Escena WebGL, iluminación, 5 escenarios, clima y calidad
+│   │   ├── ChessBoardManager.ts     # Tablero 3D sin Z-fighting, coordenadas, raycasting y pistas
+│   │   ├── ChessPieceManager.ts     # Carga progresiva GLB/LOD/STL, materiales compartidos y sync diff
+│   │   ├── CameraController.ts      # 6 perspectivas de cámara, OrbitControls táctiles y GSAP
+│   │   ├── AnimationManager.ts      # Arcos, capturas, enroque, promoción, jaque/mate y partículas
+│   │   ├── AIManager.ts             # Stockfish 18 Web Worker, 5 perfiles reales y análisis post-partida
+│   │   ├── HandTrackingManager.ts   # MediaPipe 21 puntos, filtro adaptativo y recuperación segura
+│   │   ├── ARManager.ts             # WebXR immersive-ar, hit-test, anclaje, escala/rotación y fallback 3D
+│   │   ├── MultiplayerManager.ts    # Cliente Socket.io real con salas, código, matchmaking y reconexión
+│   │   ├── AuthenticationManager.ts # Sesiones reales (/api/auth/*), cookies HttpOnly + Bearer JWT
+│   │   ├── StatisticsManager.ts     # Estadísticas reales, historial, ELO, logros y desbloqueos
+│   │   ├── AudioManager.ts          # MP3 + Web Audio API + música ambiental por escenario + voz
+│   │   ├── SettingsManager.ts       # Preferencias persistentes, 4 perfiles de calidad y modo rendimiento
+│   │   └── ErrorManager.ts          # Bus centralizado de errores y notificaciones
+│   ├── composables/
+│   │   ├── useHandTracking.ts       # Envoltorio reactivo de HandTrackingManager
+│   │   ├── useWebXR.ts              # Envoltorio reactivo de ARManager
+│   │   ├── useHologramShader.ts     # Shader GLSL Fresnel + scanlines
+│   │   └── useChessTrainer.ts       # Entrenador táctico, puzzles, puntuación y consejos IA
+│   └── components/
+│       ├── TableroJuego.vue         # Orquestador raíz limpio
+│       ├── MainMenuModal.vue        # Menú principal comercial y selección de modo/escenario
+│       ├── GameHudTopBar.vue        # HUD superior con cámaras, audio, manos, AR, análisis y perfil
+│       ├── ScoresheetPanel.vue      # Planilla oficial de torneo, material, FEN/PGN y acciones
+│       ├── AnalysisPanel.vue        # Barra de evaluación Stockfish 18, PV y revisión de partida
+│       ├── TrainerModal.vue         # Selector de puzzles y entrenador inteligente
+│       ├── MultiplayerModal.vue     # Lobby online: crear/unirse/matchmaking/salas públicas/espectador
+│       ├── ProfileStatsModal.vue    # Perfil, ELO, gráfica de evolución, logros, recompensas e historial
+│       ├── SettingsModal.vue        # Calidad gráfica, escenarios, mezclador audio, gestos y atajos
+│       ├── HandTrackingHud.vue      # Vista webcam + esqueleto 21 puntos + controles AR
+│       ├── PromotionModal.vue       # Selector de coronación (Reina, Torre, Alfil, Caballo)
+│       └── AuthModal.vue            # Login, registro y recuperación de contraseña
 ├── server/
+│   ├── utils/                       # db.ts, models.ts (estricto), auth.ts, session.ts, rateLimit.ts
 │   └── api/
-│       ├── auth/
-│       │   ├── register.js                  # POST /api/auth/register — Registro de usuarios en MongoDB
-│       │   ├── login.js                     # POST /api/auth/login — Autenticación y emisión de JWT (7 días)
-│       │   └── user.js                      # GET  /api/auth/user — Verificación de perfil mediante Bearer Token
-│       ├── puzzles.js                       # GET  /api/puzzles — Catálogo aleatorio de acertijos tácticos
-│       └── historial.js                     # GET  /api/historial — Últimas 20 partidas guardadas en MongoDB
-├── server.js                                # Servidor independiente Express + Socket.io para partidas online
-├── nuxt.config.ts                           # Configuración de Nuxt 4, cabeceras móviles y pre-bundling de Vite
-├── package.json                             # Scripts y dependencias del proyecto
-└── tsconfig.json                            # Configuración TypeScript de Nuxt
+│       ├── auth/                    # register.js, login.js, logout.post.ts, user.js, profile.put.ts, recover.post.ts
+│       ├── games/                   # index.get.ts, index.post.ts
+│       ├── puzzles/                 # attempt.post.ts
+│       ├── puzzles.js               # GET /api/puzzles
+│       ├── stats.get.ts             # GET /api/stats
+│       └── historial.js             # GET /api/historial
+├── server.js                        # Servidor autoritativo Express + Socket.io con chess.js
+├── scripts/
+│   ├── sync-assets.mjs              # Copia Stockfish 18 local a public/stockfish/
+│   ├── optimize-models.mjs          # Conversión STL -> GLB + LOD (-99% peso)
+│   └── lint.mjs                     # Verificación de sintaxis TS/JS, SFC Vue y checks de seguridad
+└── tests/                           # Pruebas automatizadas (node --test)
 ```
 
 ---
 
-## ⚙️ 7. Requisitos e Instalación
+## 2. Tecnologías y Stack
 
-### Requisitos Previos
-- **Node.js** `v18.18+` o `v20+` (recomendado `v20 LTS`).
-- **npm** `v9+` (incluido con Node.js).
-- **Cámara Web** (opcional, requerida únicamente si deseas utilizar el control por gestos de mano en PC).
-- **MongoDB** local o **MongoDB Atlas** (opcional para jugar en modo local/IA/puzzles; requerido si utilizas los endpoints `/api/auth/*`, `/api/historial` o el servidor `server.js`).
+| Capa | Tecnologías |
+| :--- | :--- |
+| **Frontend / Metaframework** | Nuxt 4 (`^4.4.4`), Vue 3 (`^3.5.33`), TypeScript |
+| **Gráficos 3D y Animación** | Three.js (`^0.184.0`), GSAP (`^3.15.0`), shaders GLSL personalizados |
+| **Reglas e Inteligencia Artificial** | `chess.js` (`^1.4.0`), `stockfish` (`^18.0.8` Lite Single WASM en Web Worker) |
+| **Visión Artificial y AR** | `@mediapipe/tasks-vision` (`^0.10.18`), WebXR Device API (`immersive-ar` + `hit-test`) |
+| **Multijugador Tiempo Real** | Express 5, Socket.io (`^4.8.3`), `socket.io-client` |
+| **Backend y Persistencia** | Nuxt Nitro, MongoDB + Mongoose (`^9.7.0`), `bcryptjs`, `jsonwebtoken` |
 
-### 1. Clonar e instalar dependencias
+---
+
+## 3. Instalación y Requisitos
+
+### Requisitos previos
+- **Node.js `v20+`** (probado en `v24.13.1`, incluye `node --test` nativo).
+- **npm `v10+`**.
+- **MongoDB** local o **MongoDB Atlas** (requerido para cuentas persistentes `/api/auth/*`, historial en servidor y estadísticas sincronizadas; los modos Local, IA y Puzzles también funcionan sin base de datos).
+- **Cámara web** (opcional, únicamente para el modo de control gestual con MediaPipe).
+
+### Pasos de instalación
 
 ```bash
-git clone <URL_DEL_REPOSITORIO>
-cd ajedrez
+git clone https://github.com/Alienangy2004/chess.git
+cd chess
 npm install
+npm run sync:assets
 ```
 
-> Al finalizar `npm install`, se ejecuta automáticamente `nuxt prepare` (`postinstall`) para generar los tipos de `.nuxt`.
+> `npm run sync:assets` (ejecutado también automáticamente en `postinstall`, `dev` y `build`) copia el motor local **Stockfish 18** (`stockfish-18-lite-single.js` y `.wasm`) desde `node_modules/stockfish/bin/` hacia `public/stockfish/`.
 
-### 2. Configurar variables de entorno (`.env`)
+---
 
-Crea un archivo `.env` en la raíz del proyecto si vas a utilizar la base de datos MongoDB, la autenticación JWT o el servidor de sockets:
+## 4. Variables de Entorno
+
+Copia `.env.example` como `.env` y completa tus valores reales:
 
 ```env
 MONGODB_URI=mongodb://127.0.0.1:27017/ajedrez_magico
-JWT_SECRET=tu_clave_secreta_magica_super_segura
+JWT_SECRET=reemplaza_esto_por_un_secreto_criptografico_de_32_o_mas_caracteres
 PORT_SOCKET=3001
+CORS_ORIGIN=http://localhost:3000
+NUXT_PUBLIC_SOCKET_URL=http://localhost:3001
+NUXT_PUBLIC_APP_URL=http://localhost:3000
+
+# Opcional: servicio SMTP para envío real de enlaces de recuperación de contraseña
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_USER=
+SMTP_PASS=
+SMTP_FROM=no-reply@ajedrez-magico.local
 ```
+
+> **Seguridad:** Ningún secreto (`MONGODB_URI`, `JWT_SECRET`, credenciales SMTP) se expone al navegador; `nuxt.config.ts` separa `runtimeConfig` privado del bloque `runtimeConfig.public`.
 
 ---
 
-## 🚀 8. Ejecución en Desarrollo y Producción
+## 5. Configuración de MongoDB
 
-### Modo Desarrollo (Aplicación Principal 3D + Nuxt API)
+### Opción A — MongoDB Local
+1. Inicia el servicio `mongod` en el puerto `27017`.
+2. Define `MONGODB_URI=mongodb://127.0.0.1:27017/ajedrez_magico` en `.env`.
 
-Inicia el servidor de desarrollo de Nuxt en `http://localhost:3000`:
+### Opción B — MongoDB Atlas
+1. Crea un clúster en MongoDB Atlas y autoriza tu IP.
+2. Configura `MONGODB_URI=mongodb+srv://<usuario>:<password>@<cluster>.mongodb.net/ajedrez_magico`.
+
+Las colecciones (`usuarios`, `partidas`, `puzzle_attempts`) e índices se crean automáticamente mediante los esquemas estrictos en `server/utils/models.ts`.
+
+---
+
+## 6. Ejecución del Frontend y Servidor Socket.io
+
+### Terminal 1 — Frontend Nuxt 4 + Nitro API (`http://localhost:3000`)
 
 ```bash
 npm run dev
 ```
 
-### Servidor Multijugador Socket.io (Opcional)
-
-Si deseas levantar simultáneamente el servidor de emparejamiento en tiempo real en `http://localhost:3001`, abre una segunda terminal y ejecuta:
+### Terminal 2 — Servidor Multijugador Autoritativo Socket.io (`http://localhost:3001`)
 
 ```bash
-node server.js
+npm run server:socket
 ```
 
-### Compilación para Producción y Despliegue (Vercel)
-
-Para compilar y previsualizar localmente la versión optimizada de producción:
-
-```bash
-npm run build
-npm run preview
-```
-
-> **Nota importante sobre HTTPS y Despliegue en Vercel:**
-> Los navegadores modernos exigen un contexto seguro (**HTTPS** o `http://localhost`) para habilitar el acceso a la cámara web (`navigator.mediaDevices.getUserMedia`) y a sesiones de Realidad Aumentada (`navigator.xr`). Al desplegar el repositorio en **Vercel**, el dominio `.vercel.app` cuenta con HTTPS automático de fábrica.
+Puedes comprobar el estado del servidor multijugador en `http://localhost:3001/health`.
 
 ---
 
-## 🔌 9. Referencia de API y Eventos Socket.io
+## 7. Configuración de Stockfish 18 Local
+
+Se eliminó la discrepancia previa entre `package.json` (`stockfish@^18.0.8`) y `public/ia-worker.js` (que antes cargaba Stockfish 10 desde CDN):
+
+- El script `npm run sync:assets` instala `stockfish-18-lite-single.js` y `stockfish-18-lite-single.wasm` en `public/stockfish/` (versión single-threaded WASM que no exige encabezados COOP/COEP restrictivos).
+- `AIManager.ts` ejecuta el motor dentro de un Web Worker dedicado sin bloquear el hilo de renderizado 3D, utilizando comandos UCI reales (`Skill Level`, `UCI_LimitStrength`, `UCI_Elo`, `MultiPV`, `UCI_ShowWDL`, `depth`, `movetime`).
+- Incluye **5 perfiles diferenciados** (`Principiante`, `Defensivo`, `Agresivo`, `Equilibrado`, `Experto`), barra de evaluación en tiempo real, variantes principales y análisis completo post-partida con detección de errores graves, errores, imprecisiones y jugadas brillantes.
+
+---
+
+## 8. Control por Gestos con MediaPipe
+
+Implementado en `app/core/HandTrackingManager.ts` y `app/composables/useHandTracking.ts`:
+
+- **Gestos soportados:**
+  - `☝️ POINTING` (índice extendido): apunta y levita piezas legales de tu turno.
+  - `✊ FIST` (puño cerrado): agarra y arrastra la pieza sobre el plano 3D del tablero.
+  - `🖐️ OPEN_HAND` (mano abierta): suelta y confirma el movimiento (validado con `ChessEngine`).
+  - `✌️ CANCEL` (índice y medio extendidos): cancela la selección actual devolviendo la pieza.
+- **Estabilidad y calibración:** filtro adaptativo anti-temblor, histéresis configurable (`2–8` fotogramas), selección de mano dominante (`Derecha`/`Izquierda`), umbral de confianza mínima, indicador de distancia y **recuperación automática segura** si la mano sale de cámara durante un arrastre.
+- **Requisitos:** HTTPS (o `http://localhost`) y permiso de cámara del navegador. Ratón, teclado y pantalla táctil permanecen siempre activos como alternativa.
+
+---
+
+## 9. Compatibilidad de Realidad Aumentada (WebXR)
+
+Implementado en `app/core/ARManager.ts` y `app/composables/useWebXR.ts`:
+
+- **Dispositivos y navegadores compatibles realmente:**
+  - **Android** con **Google Play Services for AR (ARCore)** usando **Google Chrome** actualizado sobre **HTTPS**.
+  - Visores compatibles con WebXR `immersive-ar` (por ejemplo, **Meta Quest Browser** en modo Passthrough).
+- **No compatible nativamente:** Safari en iOS (no implementa WebXR `immersive-ar`) ni navegadores de escritorio sin visor XR.
+- **Comportamiento en equipos no compatibles:** detecta honestamente la falta de soporte y habilita el **Modo Sobremesa 3D** como alternativa sin simular AR falsa.
+- **Funciones AR disponibles en dispositivos compatibles:** detección de superficies por `hit-test`, retícula 3D, colocación y bloqueo de anclaje sobre mesa, escala (`-`/`+`), rotación (`-15°`/`+15°`), traslación, interacción con piezas sincronizada con `ChessEngine` y recuperación completa al salir de la sesión.
+
+---
+
+## 10. Optimización de Activos 3D (STL → GLB + LOD)
+
+Los modelos STL originales pesaban **83.21 MB** en total (con `rey.stl` de **70.79 MB / 1,484,538 triángulos**). El script `npm run optimize:models` genera versiones glTF 2.0 binarias indexadas con normales suaves y dos niveles de detalle en `public/models/optimized/`:
+
+| Pieza | STL Original | High GLB | LOD GLB |
+| :--- | ---: | ---: | ---: |
+| `rey` | 70.79 MB (1,484,538 tris) | 184.5 KB (17,024 tris) | 46.8 KB (4,714 tris) |
+| `caballo` | 3.25 MB (68,170 tris) | 132.0 KB (8,558 tris) | 44.1 KB (3,118 tris) |
+| `torre` | 2.93 MB (61,356 tris) | 95.8 KB (6,264 tris) | 38.3 KB (2,576 tris) |
+| `reina` | 2.15 MB (45,042 tris) | 97.7 KB (6,208 tris) | 36.8 KB (2,520 tris) |
+| `peon` | 2.05 MB (42,984 tris) | 202.6 KB (12,180 tris) | 77.0 KB (4,814 tris) |
+| `alfil` | 2.04 MB (42,858 tris) | 89.5 KB (5,768 tris) | 32.5 KB (2,292 tris) |
+| **TOTAL** | **83.21 MB** | **0.78 MB (-99.06%)** | **0.27 MB (-99.68%)** |
+
+Adicionalmente:
+- Carga progresiva inmediata (geometrías procedurales Lathe al inicio + reemplazo progresivo por GLB optimizados).
+- Geometrías de pedestal/anillo y materiales PBR/holográficos compartidos (cero recreación ni fugas GPU por jugada).
+- Sincronización incremental de piezas (diff) y limpieza explícita con `.dispose()` en todos los managers 3D.
+- 4 perfiles de calidad gráfica (`Baja`, `Media`, `Alta`, `Ultra`) + **Modo Rendimiento**.
+
+---
+
+## 11. Seguridad Implementada
+
+- **Servidor autoritativo (`server.js`):** valida cada movimiento con `ChessEngine` (`chess.js`), comprueba turno y pertenencia a la sala, rechaza jugadas ilegales o de espectadores, administra relojes en el servidor y aplica *rate limiting* por socket.
+- **CORS restringido:** lista blanca configurable vía `CORS_ORIGIN` (sin `*`).
+- **Autenticación segura:** contraseñas hasheadas con `bcryptjs` (12 rondas), validación estricta de tipos para prevenir inyección NoSQL (`{ $ne: null }`), cookies `HttpOnly` + `SameSite=Lax`, JWT con expiración, `select: false` en contraseñas y tokens de recuperación, mensajes de error genéricos contra enumeración de correos y *rate limiting* en endpoints `/api/auth/*`.
+- **Cabeceras HTTP de seguridad** en `nuxt.config.ts` (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`).
+
+---
+
+## 12. API REST y Eventos Socket.io
 
 ### Endpoints REST (Nuxt Nitro)
-- `POST /api/auth/register` — Registra un nuevo usuario (`{ username, email, password }`) en la colección `usuarios`.
-- `POST /api/auth/login` — Valida credenciales (`{ email, password }`) y devuelve `{ status, token, usuario }`.
-- `GET /api/auth/user` — Recibe cabecera `Authorization: Bearer <token>` y devuelve los datos del usuario autenticado (`nivel`, `xp`, `username`).
-- `GET /api/puzzles` — Retorna un problema táctico aleatorio con `{ id, titulo, fen, solucion, pistas }`.
-- `GET /api/historial` — Retorna las 20 partidas más recientes almacenadas en MongoDB.
+- `POST /api/auth/register` — Registro con validación estricta, hash bcrypt y cookie de sesión.
+- `POST /api/auth/login` — Inicio de sesión seguro con JWT + cookie `HttpOnly`.
+- `POST /api/auth/logout` — Cierre de sesión.
+- `GET /api/auth/user` — Perfil autenticado y reto diario.
+- `PUT /api/auth/profile` — Persistencia de preferencias del jugador.
+- `POST /api/auth/recover` — Recuperación de contraseña (requiere SMTP configurado en `.env`).
+- `GET /api/puzzles` — Catálogo validado de 16 puzzles (`?all=true&categoria=&dificultad=`).
+- `POST /api/puzzles/attempt` — Validación de solución en servidor, puntuación, XP y logros.
+- `GET /api/games` / `POST /api/games` — Consulta y guardado de partidas reales con cálculo ELO/XP/logros.
+- `GET /api/stats` — Estadísticas agregadas reales y línea de tiempo ELO.
+- `GET /api/historial` — Últimas 20 partidas (compatible hacia atrás).
 
-### Eventos en Tiempo Real (`server.js` — Socket.io)
-- `buscar_partida` *(Cliente → Servidor)*: Envía `{ usuario, ritmo }` para entrar en la cola de emparejamiento.
-- `esperando_oponente` / `partida_encontrada` *(Servidor → Cliente)*: Notifica espera o inicio de duelo enviando `{ salaId, blancas, negras, tuColor }` individualizado a cada jugador.
-- `enviar_movimiento` / `recibir_movimiento`: Retransmite jugadas `{ salaId, from, to, promotion }` al rival y espectadores de la sala.
-- `unirse_espectador`: Une un cliente en modo de solo lectura a `salaId`.
-- `registrar_fin_partida`: Persiste el resultado y el arreglo de movimientos en el modelo `Partida` de MongoDB.
+### Eventos Socket.io (`server.js`)
+- `crear_sala`, `unirse_sala`, `listar_salas`, `buscar_partida`, `cancelar_busqueda`, `unirse_espectador`, `reconectar_sala`
+- `enviar_movimiento` → servidor emite `movimiento_aceptado`, `estado_sala`, `reloj_actualizado`, `partida_finalizada` o `error_evento`
+- `ofrecer_tablas`, `responder_tablas`, `rendirse`, `abandonar_sala`
 
 ---
 
-## 🎮 10. Guía Rápida de Juego (Gestos y Controles)
+## 13. Scripts y Pruebas Automatizadas
 
-1. **Configura tu duelo en el Menú Principal:**
-   - Elige el ritmo de reloj (*Estándar 10m*, *Blitz 5m*, *Bullet 3m* o *Rápido 15m*), el clima exterior (*Nieve*, *Lluvia* o *Despejado*), el ciclo horario y el escenario de fondo (*Gran Comedor*, *Castillo*, *Cabaña de Hagrid* o *Estrellas*).
-   - Selecciona el modo de juego (por ejemplo, **Jugar vs Bot IA (Stockfish)** o **Duelo Local**).
-2. **Jugar con el Ratón o Pantalla Táctil:**
-   - Haz clic sobre cualquier pieza de tu turno para seleccionarla y ver iluminadas en azul sus casillas legales; haz clic en la casilla destino para moverla.
-   - Arrastra con clic izquierdo/derecho fuera de las piezas para orbitar o hacer zoom sobre el tablero 3D (`OrbitControls`).
-3. **Jugar con Gestos de la Mano (PC con Cámara):**
-   - Pulsa el botón **`✋ Activar Manos (PC)`** en la barra superior y acepta el permiso de cámara del navegador.
-   - Verás tu cámara con el **esqueleto de 21 puntos** en la esquina inferior izquierda y un cursor flotante en pantalla:
-     1. **Apunta con el dedo índice (`☝️`)** hacia una pieza de tu color: verás cómo la pieza se eleva sobre el tablero.
-     2. **Cierra toda la mano en puño (`✊`)**: escucharás *"Pieza seleccionada"* y podrás mover tu mano cerrada para llevar la pieza flotando hasta cualquier casilla iluminada en azul.
-     3. **Abre toda la mano (`🖐️`)**: la pieza descenderá sobre la casilla elegida, escucharás *"Pieza movida"* y la jugada quedará registrada automáticamente en la **Planilla de Torneo**.
-4. **Ajuste de Orientación de Modelos STL:**
-   - Si deseas cambiar el ángulo hacia el que miran las esculturas 3D de las piezas, pulsa **`🔄 Invertir Giro Piezas`** en la barra superior para rotarlas 90° instantáneamente.
+| Comando | Descripción |
+| :--- | :--- |
+| `npm run dev` | Sincroniza Stockfish 18 e inicia Nuxt en desarrollo (`:3000`) |
+| `npm run server:socket` | Inicia el servidor autoritativo Socket.io (`:3001`) |
+| `npm run build` | Compila la aplicación Nuxt 4 para producción |
+| `npm run preview` | Previsualiza el build de producción |
+| `npm run sync:assets` | Copia binarios locales de Stockfish 18 a `public/stockfish/` |
+| `npm run optimize:models` | Genera/actualiza los modelos GLB + LOD desde los STL |
+| `npm run lint` | Analiza sintaxis TS/JS, compila todos los Vue SFC y ejecuta checks de seguridad |
+| `npm run typecheck` | Prepara tipos de Nuxt y verifica todos los archivos fuente |
+| `npm test` | Ejecuta toda la suite automatizada (`node --test tests/*.test.ts`) |
+
+---
+
+## 14. Despliegue en Producción
+
+1. **Frontend + Nitro API (Vercel / Node.js):**
+   - Configura las variables de entorno de producción (`MONGODB_URI`, `JWT_SECRET`, `NUXT_PUBLIC_SOCKET_URL`, `NUXT_PUBLIC_APP_URL`).
+   - Ejecuta `npm run build` (genera `.output/`). HTTPS automático garantiza compatibilidad con cámara MediaPipe y WebXR.
+2. **Servidor Socket.io (`server.js`):**
+   - Despliégalo en un servicio con soporte WebSockets persistentes (Railway, Render, Fly.io o VPS Node.js) configurando `PORT_SOCKET`, `CORS_ORIGIN` (con la URL HTTPS de tu frontend), `MONGODB_URI` y `JWT_SECRET`.

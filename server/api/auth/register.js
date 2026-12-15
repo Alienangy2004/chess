@@ -1,62 +1,72 @@
 // server/api/auth/register.js
-import mongoose from 'mongoose';
-import bcrypt from 'bcryptjs';
+// POST /api/auth/register — Registro seguro con validación estricta, bcrypt(12), rate limiting y cookie HttpOnly.
 
-// Definición estricta del esquema de usuario para MongoDB
-const UserSchema = new mongoose.Schema({
-  username: { type: String, required: true, unique: true },
-  email: { type: String, required: true, unique: true },
-  password: { type: String, required: true },
-  xp: { type: Number, default: 0 },
-  nivel: { type: Number, default: 1 },
-  victorias: { type: Number, default: 0 },
-  derrotas: { type: Number, default: 0 }
-}, { collection: 'usuarios', timestamps: true });
+import { ensureDbConnection } from '../../utils/db.ts'
+import { UserModel } from '../../utils/models.ts'
+import {
+  hashPassword,
+  sanitizeUserProfile,
+  signSessionToken,
+  validateRegistrationInput
+} from '../../utils/auth.ts'
+import { enforceRateLimit, setAuthSessionCookie } from '../../utils/session.ts'
 
-const User = mongoose.models.User || mongoose.model('User', UserSchema);
-
-export default defineEventHandler(async (event) => {
-  const body = await readBody(event);
-  const { username, email, password } = body;
-
-  // Asegurar la conexión activa a MongoDB usando la variable de tu .env
-  if (mongoose.connection.readyState === 0) {
-    await mongoose.connect(process.env.MONGODB_URI);
+export default defineEventHandler(async event => {
+  if (event.method !== 'POST') {
+    throw createError({ statusCode: 405, statusMessage: 'Método no permitido.' })
   }
 
+  enforceRateLimit(event, 'auth_register', 10, 60_000)
+
+  const body = await readBody(event)
+  const validation = validateRegistrationInput(body)
+  if (!validation.ok || !validation.data) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: validation.error || 'Datos de registro inválidos.'
+    })
+  }
+
+  const connected = await ensureDbConnection()
+  if (!connected) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'Base de datos MongoDB no configurada o inaccesible. Configura MONGODB_URI en .env.'
+    })
+  }
+
+  const { username, email, password } = validation.data
+
   try {
-    // Verificar si el correo o el nombre de usuario ya están registrados
-    const usuarioExistente = await User.findOne({ $or: [{ email }, { username }] });
-    if (usuarioExistente) {
+    const existing = await UserModel.findOne({ $or: [{ email }, { username }] }).lean()
+    if (existing) {
       throw createError({
-        statusCode: 400,
-        statusMessage: 'El nombre de usuario o el correo electrónico ya están registrados en el Ministerio.'
-      });
+        statusCode: 409,
+        statusMessage: 'El nombre de usuario o el correo electrónico ya están registrados.'
+      })
     }
 
-    // Encriptar la contraseña (encantamiento de protección) antes de guardarla
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
-
-    // Guardar en la base de datos
-    const nuevoUsuario = await User.create({
+    const hashedPassword = await hashPassword(password)
+    const created = await UserModel.create({
       username,
       email,
       password: hashedPassword
-    });
+    })
+
+    const token = signSessionToken({ id: String(created._id), username: created.username })
+    setAuthSessionCookie(event, token)
 
     return {
       status: 'success',
-      message: 'Mago registrado con éxito en el Gran Comedor.',
-      userId: nuevoUsuario._id
-    };
-
-  } catch (error) {
-    // Si es un error propio de Nuxt lo relanzamos, si no, es un error de duplicado de Mongo
-    if (error.statusCode) throw error;
+      message: 'Cuenta mágica creada con éxito.',
+      token,
+      usuario: sanitizeUserProfile(created)
+    }
+  } catch (err) {
+    if (err && typeof err === 'object' && 'statusCode' in err) throw err
     throw createError({
       statusCode: 500,
-      statusMessage: 'Error interno al escribir en el pergamino de MongoDB: ' + error.message
-    });
+      statusMessage: 'No se pudo completar el registro en este momento.'
+    })
   }
-});
+})

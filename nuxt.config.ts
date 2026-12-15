@@ -5,6 +5,31 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-06-16',
   devtools: { enabled: true },
 
+  runtimeConfig: {
+    mongodbUri: process.env.MONGODB_URI || '',
+    jwtSecret: process.env.JWT_SECRET || '',
+    smtpHost: process.env.SMTP_HOST || '',
+    smtpPort: process.env.SMTP_PORT || '587',
+    smtpUser: process.env.SMTP_USER || '',
+    smtpPass: process.env.SMTP_PASS || '',
+    smtpFrom: process.env.SMTP_FROM || 'no-reply@ajedrez-magico.local',
+    public: {
+      socketUrl: process.env.NUXT_PUBLIC_SOCKET_URL || 'http://localhost:3001',
+      appUrl: process.env.NUXT_PUBLIC_APP_URL || 'http://localhost:3000'
+    }
+  },
+
+  routeRules: {
+    '/**': {
+      headers: {
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'SAMEORIGIN',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
+        'Permissions-Policy': 'camera=(self), xr-spatial-tracking=(self), microphone=()'
+      }
+    }
+  },
+
   app: {
     head: {
       title: 'Ajedrez Mágico 3D Interactivo | Gestos + AR + Holograma',

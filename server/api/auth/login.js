@@ -1,60 +1,63 @@
 // server/api/auth/login.js
-import mongoose from 'mongoose';
-import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
+// POST /api/auth/login — Inicio de sesión protegido contra NoSQL injection, enumeración y fuerza bruta.
 
-const User = mongoose.models.User || mongoose.model('User', new mongoose.Schema({}, { strict: false, collection: 'usuarios' }));
+import { ensureDbConnection } from '../../utils/db.ts'
+import { UserModel } from '../../utils/models.ts'
+import {
+  sanitizeUserProfile,
+  signSessionToken,
+  validateLoginInput,
+  verifyPassword
+} from '../../utils/auth.ts'
+import { enforceRateLimit, setAuthSessionCookie } from '../../utils/session.ts'
 
-export default defineEventHandler(async (event) => {
-  const body = await readBody(event);
-  const { email, password } = body;
-
-  if (mongoose.connection.readyState === 0) {
-    await mongoose.connect(process.env.MONGODB_URI);
+export default defineEventHandler(async event => {
+  if (event.method !== 'POST') {
+    throw createError({ statusCode: 405, statusMessage: 'Método no permitido.' })
   }
 
+  enforceRateLimit(event, 'auth_login', 15, 60_000)
+
+  const body = await readBody(event)
+  const validation = validateLoginInput(body)
+  if (!validation.ok || !validation.data) {
+    throw createError({ statusCode: 401, statusMessage: 'Correo o contraseña incorrectos.' })
+  }
+
+  const connected = await ensureDbConnection()
+  if (!connected) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'Base de datos MongoDB no disponible. Configura MONGODB_URI en .env.'
+    })
+  }
+
+  const { email, password } = validation.data
+
   try {
-    // Buscar al usuario por su correo electrónico
-    const usuario = await User.findOne({ email });
-    if (!usuario) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: 'El correo electrónico no corresponde a ningún mago registrado.'
-      });
+    const user = await UserModel.findOne({ email }).select('+password')
+    if (!user || typeof user.password !== 'string') {
+      throw createError({ statusCode: 401, statusMessage: 'Correo o contraseña incorrectos.' })
     }
 
-    // Desencriptar y comparar contraseñas de forma segura
-    const contraseñaValida = await bcrypt.compare(password, usuario.password);
-    if (!contraseñaValida) {
-      throw createError({
-        statusCode: 401,
-        statusMessage: 'Encantamiento incorrecto (Contraseña inválida).'
-      });
+    const valid = await verifyPassword(password, user.password)
+    if (!valid) {
+      throw createError({ statusCode: 401, statusMessage: 'Correo o contraseña incorrectos.' })
     }
 
-    // Firmar Token de sesión JWT con los datos primordiales
-    const token = jwt.sign(
-      { id: usuario._id, username: usuario.username },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' } // Válido por una semana completa
-    );
+    const token = signSessionToken({ id: String(user._id), username: user.username })
+    setAuthSessionCookie(event, token)
 
-    // Retornar datos limpios al frontend
     return {
       status: 'success',
       token,
-      usuario: {
-        username: usuario.username,
-        nivel: usuario.nivel || 1,
-        xp: usuario.xp || 0
-      }
-    };
-
-  } catch (error) {
-    if (error.statusCode) throw error;
+      usuario: sanitizeUserProfile(user)
+    }
+  } catch (err) {
+    if (err && typeof err === 'object' && 'statusCode' in err) throw err
     throw createError({
       statusCode: 500,
-      statusMessage: 'Error en el servidor al descifrar credenciales.'
-    });
+      statusMessage: 'No se pudo verificar la sesión en este momento.'
+    })
   }
-});
+})
