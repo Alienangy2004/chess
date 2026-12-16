@@ -10,7 +10,7 @@ export default defineEventHandler(async event => {
   const body = await readBody(event)
 
   if (!body || typeof body !== 'object') {
-    throw createError({ statusCode: 400, statusMessage: 'Cuerpo de solicitud inválido.' })
+    throw createError({ statusCode: 400, message: 'Cuerpo de solicitud inválido.' })
   }
 
   const prefs = (body as Record<string, unknown>).preferencias

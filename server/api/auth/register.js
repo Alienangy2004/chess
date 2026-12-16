@@ -13,7 +13,7 @@ import { enforceRateLimit, setAuthSessionCookie } from '../../utils/session.ts'
 
 export default defineEventHandler(async event => {
   if (event.method !== 'POST') {
-    throw createError({ statusCode: 405, statusMessage: 'Método no permitido.' })
+    throw createError({ statusCode: 405, message: 'Método no permitido.' })
   }
 
   enforceRateLimit(event, 'auth_register', 10, 60_000)
@@ -23,7 +23,7 @@ export default defineEventHandler(async event => {
   if (!validation.ok || !validation.data) {
     throw createError({
       statusCode: 400,
-      statusMessage: validation.error || 'Datos de registro inválidos.'
+      message: validation.error || 'Datos de registro inválidos.'
     })
   }
 
@@ -31,7 +31,7 @@ export default defineEventHandler(async event => {
   if (!connected) {
     throw createError({
       statusCode: 503,
-      statusMessage: 'Base de datos MongoDB no configurada o inaccesible. Configura MONGODB_URI en .env.'
+      message: 'Base de datos MongoDB no configurada o inaccesible. Configura MONGODB_URI en .env.'
     })
   }
 
@@ -42,7 +42,7 @@ export default defineEventHandler(async event => {
     if (existing) {
       throw createError({
         statusCode: 409,
-        statusMessage: 'El nombre de usuario o el correo electrónico ya están registrados.'
+        message: 'El nombre de usuario o el correo electrónico ya están registrados.'
       })
     }
 
@@ -66,7 +66,7 @@ export default defineEventHandler(async event => {
     if (err && typeof err === 'object' && 'statusCode' in err) throw err
     throw createError({
       statusCode: 500,
-      statusMessage: 'No se pudo completar el registro en este momento.'
+      message: 'No se pudo completar el registro en este momento.'
     })
   }
 })

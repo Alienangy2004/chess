@@ -25,7 +25,7 @@ export function enforceRateLimit(
   if (!check.allowed) {
     throw createError({
       statusCode: 429,
-      statusMessage: `Demasiadas solicitudes. Intenta de nuevo en ${check.retryAfterSeconds}s.`
+      message: `Demasiadas solicitudes. Intenta de nuevo en ${check.retryAfterSeconds}s.`
     })
   }
 }
@@ -68,22 +68,22 @@ export async function getOptionalAuthUser(event: H3Event) {
 export async function requireAuthUser(event: H3Event) {
   const token = extractTokenFromEvent(event)
   if (!token) {
-    throw createError({ statusCode: 401, statusMessage: 'Autenticación requerida.' })
+    throw createError({ statusCode: 401, message: 'Autenticación requerida.' })
   }
   const decoded = verifySessionToken(token)
   if (!decoded) {
-    throw createError({ statusCode: 401, statusMessage: 'Sesión inválida o expirada.' })
+    throw createError({ statusCode: 401, message: 'Sesión inválida o expirada.' })
   }
   const connected = await ensureDbConnection()
   if (!connected) {
     throw createError({
       statusCode: 503,
-      statusMessage: 'Base de datos MongoDB no disponible. Revisa MONGODB_URI.'
+      message: 'Base de datos MongoDB no disponible. Revisa MONGODB_URI.'
     })
   }
   const user = await UserModel.findById(decoded.id)
   if (!user) {
-    throw createError({ statusCode: 401, statusMessage: 'Cuenta no encontrada.' })
+    throw createError({ statusCode: 401, message: 'Cuenta no encontrada.' })
   }
   return user
 }

@@ -17,25 +17,40 @@
       </div>
     </div>
 
-    <!-- MENÚ PRINCIPAL -->
-    <MainMenuModal
-      v-if="showMainMenu"
-      :user="currentUser"
-      :stats="statsSnapshot"
-      :settings="settingsState"
-      :engine-name="engineName"
-      :can-resume="hasStartedAnyMatch"
-      @start-bot="handleStartBot"
-      @start-local="handleStartLocal"
-      @open-multiplayer="openMultiplayerModal"
-      @open-trainer="openTrainerModal"
-      @open-profile="openProfileModal"
-      @open-settings="showSettingsModal = true"
-      @open-auth="showAuthModal = true"
-      @logout="handleLogout"
-      @update-settings="applySettingsPatch"
-      @close="showMainMenu = false"
-    />
+    <!-- VELO MÁGICO DE TRANSICIÓN (LUMOS / APARICIÓN) AL ENTRAR AL DUELO -->
+    <Transition name="lumos-veil">
+      <div v-if="magicTransitionActive" class="lumos-transition-veil" aria-hidden="true">
+        <div class="lumos-ring"></div>
+        <div class="lumos-core"></div>
+        <p class="lumos-caption">{{ magicTransitionCaption }}</p>
+      </div>
+    </Transition>
+
+    <!-- MENÚ PRINCIPAL CON TRANSICIÓN MÁGICA -->
+    <Transition name="hogwarts-portal">
+      <MainMenuModal
+        v-if="showMainMenu"
+        :user="currentUser"
+        :stats="statsSnapshot"
+        :settings="settingsState"
+        :engine-name="engineName"
+        :can-resume="hasStartedAnyMatch"
+        :menu-intro-playing="menuIntroPlaying"
+        :menu-intro-blocked="menuIntroBlocked"
+        :muted="settingsState.muted"
+        @start-bot="handleStartBot"
+        @start-local="handleStartLocal"
+        @open-multiplayer="openMultiplayerModal"
+        @open-trainer="openTrainerModal"
+        @open-profile="openProfileModal"
+        @open-settings="showSettingsModal = true"
+        @open-auth="showAuthModal = true"
+        @logout="handleLogout"
+        @toggle-intro-audio="handleToggleIntroAudio"
+        @update-settings="applySettingsPatch"
+        @close="enterGameWithMagic('Regresando al Tablero Encantado...')"
+      />
+    </Transition>
 
     <!-- BARRA SUPERIOR HUD -->
     <GameHudTopBar
@@ -178,74 +193,86 @@
       @ar-rotate="rotateArBoard"
     />
 
-    <!-- MODALES -->
-    <PromotionModal
-      v-if="gameState.pendingPromotion"
-      :color="gameState.pendingPromotion.color"
-      @select="p => gameManager.confirmPromotion(p)"
-      @cancel="gameManager.cancelPromotion()"
-    />
+    <!-- MODALES CON TRANSICIONES MÁGICAS -->
+    <Transition name="spell-modal">
+      <PromotionModal
+        v-if="gameState.pendingPromotion"
+        :color="gameState.pendingPromotion.color"
+        @select="p => gameManager.confirmPromotion(p)"
+        @cancel="gameManager.cancelPromotion()"
+      />
+    </Transition>
 
-    <AuthModal
-      v-if="showAuthModal"
-      :auth-manager="authManager"
-      @auth-success="handleAuthSuccess"
-      @close="showAuthModal = false"
-    />
+    <Transition name="spell-modal">
+      <AuthModal
+        v-if="showAuthModal"
+        :auth-manager="authManager"
+        @auth-success="handleAuthSuccess"
+        @close="showAuthModal = false"
+      />
+    </Transition>
 
-    <TrainerModal
-      v-if="showTrainerModal"
-      :puzzles="trainer.puzzles.value"
-      :filtered-puzzles="trainer.filteredPuzzles.value"
-      :active-puzzle="trainer.activePuzzle.value"
-      :solved-ids="trainer.solvedIds.value"
-      :score="trainer.score.value"
-      :streak="trainer.streak.value"
-      :selected-category="trainer.selectedCategory.value"
-      :selected-difficulty="trainer.selectedDifficulty.value"
-      @close="showTrainerModal = false"
-      @select-puzzle="startSelectedPuzzle"
-      @start-random="loadNextPuzzle"
-      @update-category="v => (trainer.selectedCategory.value = v)"
-      @update-difficulty="v => (trainer.selectedDifficulty.value = v)"
-    />
+    <Transition name="spell-modal">
+      <TrainerModal
+        v-if="showTrainerModal"
+        :puzzles="trainer.puzzles.value"
+        :filtered-puzzles="trainer.filteredPuzzles.value"
+        :active-puzzle="trainer.activePuzzle.value"
+        :solved-ids="trainer.solvedIds.value"
+        :score="trainer.score.value"
+        :streak="trainer.streak.value"
+        :selected-category="trainer.selectedCategory.value"
+        :selected-difficulty="trainer.selectedDifficulty.value"
+        @close="showTrainerModal = false"
+        @select-puzzle="startSelectedPuzzle"
+        @start-random="loadNextPuzzle"
+        @update-category="v => (trainer.selectedCategory.value = v)"
+        @update-difficulty="v => (trainer.selectedDifficulty.value = v)"
+      />
+    </Transition>
 
-    <MultiplayerModal
-      v-if="showMultiplayerModal"
-      :connection-status="mpStatus"
-      :connection-message="mpMessage"
-      :active-room="onlineRoom"
-      :public-rooms="publicRooms"
-      :is-searching="mpSearching"
-      @close="showMultiplayerModal = false"
-      @create-room="handleCreateOnlineRoom"
-      @join-room="handleJoinOnlineRoom"
-      @spectate-room="handleSpectateOnlineRoom"
-      @matchmaking="handleStartMatchmaking"
-      @cancel-matchmaking="multiplayerManager.cancelMatchmaking()"
-      @refresh-rooms="multiplayerManager.refreshPublicRooms()"
-      @leave-room="handleLeaveOnlineRoom"
-    />
+    <Transition name="spell-modal">
+      <MultiplayerModal
+        v-if="showMultiplayerModal"
+        :connection-status="mpStatus"
+        :connection-message="mpMessage"
+        :active-room="onlineRoom"
+        :public-rooms="publicRooms"
+        :is-searching="mpSearching"
+        @close="showMultiplayerModal = false"
+        @create-room="handleCreateOnlineRoom"
+        @join-room="handleJoinOnlineRoom"
+        @spectate-room="handleSpectateOnlineRoom"
+        @matchmaking="handleStartMatchmaking"
+        @cancel-matchmaking="multiplayerManager.cancelMatchmaking()"
+        @refresh-rooms="multiplayerManager.refreshPublicRooms()"
+        @leave-room="handleLeaveOnlineRoom"
+      />
+    </Transition>
 
-    <ProfileStatsModal
-      v-if="showProfileModal"
-      :user="currentUser"
-      :stats="statsSnapshot"
-      :current-skin="settingsState.pieceSkin"
-      :current-scenario="settingsState.scenario"
-      @close="showProfileModal = false"
-      @equip-skin="skin => applySettingsPatch({ pieceSkin: skin })"
-      @equip-scenario="sc => applySettingsPatch({ scenario: sc })"
-    />
+    <Transition name="spell-modal">
+      <ProfileStatsModal
+        v-if="showProfileModal"
+        :user="currentUser"
+        :stats="statsSnapshot"
+        :current-skin="settingsState.pieceSkin"
+        :current-scenario="settingsState.scenario"
+        @close="showProfileModal = false"
+        @equip-skin="skin => applySettingsPatch({ pieceSkin: skin })"
+        @equip-scenario="sc => applySettingsPatch({ scenario: sc })"
+      />
+    </Transition>
 
-    <SettingsModal
-      v-if="showSettingsModal"
-      :settings="settingsState"
-      @close="showSettingsModal = false"
-      @update-settings="applySettingsPatch"
-      @reset-defaults="resetSettingsDefaults"
-      @rotate-pieces="rotatePiecesFacing"
-    />
+    <Transition name="spell-modal">
+      <SettingsModal
+        v-if="showSettingsModal"
+        :settings="settingsState"
+        @close="showSettingsModal = false"
+        @update-settings="applySettingsPatch"
+        @reset-defaults="resetSettingsDefaults"
+        @rotate-pieces="rotatePiecesFacing"
+      />
+    </Transition>
 
     <!-- LIENZO 3D THREE.JS -->
     <div
@@ -259,7 +286,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three'
 import { ErrorManager, type AppNotification } from '../core/ErrorManager'
 import { SCENARIOS, SettingsManager } from '../core/SettingsManager'
@@ -327,6 +354,13 @@ const showMultiplayerModal = ref(false)
 const showProfileModal = ref(false)
 const showSettingsModal = ref(false)
 
+// Música de intro del menú y transición mágica Lumos
+const menuIntroPlaying = ref(false)
+const menuIntroBlocked = ref(false)
+const magicTransitionActive = ref(false)
+const magicTransitionCaption = ref('Invocando el Tablero Mágico...')
+let magicTransitionTimer: ReturnType<typeof setTimeout> | null = null
+
 // Multijugador estado reactivo
 const mpStatus = ref<ConnectionStatus>('disconnected')
 const mpMessage = ref('Sin conectar al servidor Socket.io')
@@ -373,7 +407,9 @@ const multiplayerManager = new MultiplayerManager(
         gameManager.syncOnlineRoomState(room)
         if (room.status === 'playing' || room.yourRole === 'spectator') {
           showMultiplayerModal.value = false
-          showMainMenu.value = false
+          if (showMainMenu.value) {
+            enterGameWithMagic(`Conectando a la Sala ${room.code}...`)
+          }
         }
       }
     },
@@ -572,18 +608,57 @@ function rotatePiecesFacing() {
   errorManager.notify('Tablero 3D', 'Orientación de las piezas girada 90°.', 'info')
 }
 
+// ===== TRANSICIÓN MÁGICA Y CICLO DE MÚSICA DE INTRO =====
+function triggerMagicTransition(caption: string) {
+  if (settingsState.value.reducedMotion) return
+  magicTransitionCaption.value = caption
+  magicTransitionActive.value = true
+  audioManager.playSfx('spell_transition')
+  if (magicTransitionTimer) clearTimeout(magicTransitionTimer)
+  magicTransitionTimer = setTimeout(() => {
+    magicTransitionActive.value = false
+  }, 780)
+}
+
+function enterGameWithMagic(caption: string) {
+  audioManager.stopMenuIntro(520)
+  triggerMagicTransition(caption)
+  showMainMenu.value = false
+}
+
+function handleToggleIntroAudio() {
+  if (settingsState.value.muted) {
+    applySettingsPatch({ muted: false })
+    audioManager.playMenuIntro()
+    return
+  }
+  if (menuIntroPlaying.value) {
+    audioManager.stopMenuIntro(250)
+  } else {
+    audioManager.playMenuIntro()
+  }
+}
+
+watch(showMainMenu, isMenuOpen => {
+  if (isMenuOpen) {
+    audioManager.playMenuIntro()
+  } else {
+    audioManager.stopMenuIntro(520)
+  }
+})
+
 // ===== MODOS DE PARTIDA =====
 function handleStartBot(payload: {
   timeControlSeconds: number
   aiProfile: AIProfileId
   playerColor: PieceColor
 }) {
-  audioManager.unlockAndStartAmbient()
   lastMatchTimeControl = payload.timeControlSeconds
   lastBotProfile = payload.aiProfile
   lastPlayerColor = payload.playerColor
   hasStartedAnyMatch.value = true
-  showMainMenu.value = false
+  enterGameWithMagic('Invocando Duelo contra Stockfish 18...')
+  audioManager.unlockAndStartAmbient()
   analysisSummary.value = null
   positionEval.value = null
   gameManager.startNewMatch({
@@ -595,10 +670,10 @@ function handleStartBot(payload: {
 }
 
 function handleStartLocal(payload: { timeControlSeconds: number }) {
-  audioManager.unlockAndStartAmbient()
   lastMatchTimeControl = payload.timeControlSeconds
   hasStartedAnyMatch.value = true
-  showMainMenu.value = false
+  enterGameWithMagic('Preparando Duelo Local de Magos...')
+  audioManager.unlockAndStartAmbient()
   analysisSummary.value = null
   positionEval.value = null
   gameManager.startNewMatch({
@@ -630,12 +705,12 @@ function openTrainerModal() {
 }
 
 function startSelectedPuzzle(puzzle: ChessPuzzle) {
-  audioManager.unlockAndStartAmbient()
   trainer.startPuzzle(puzzle)
   puzzlePlayedUcis = []
   hasStartedAnyMatch.value = true
   showTrainerModal.value = false
-  showMainMenu.value = false
+  enterGameWithMagic(`Cargando Desafío: ${puzzle.titulo}`)
+  audioManager.unlockAndStartAmbient()
   gameManager.startNewMatch({
     mode: 'puzzle',
     fen: puzzle.fen
@@ -1076,8 +1151,16 @@ onMounted(async () => {
     }),
     authManager.subscribe(user => {
       currentUser.value = user
+    }),
+    audioManager.subscribeMenuIntro(introState => {
+      menuIntroPlaying.value = introState.isPlaying
+      menuIntroBlocked.value = introState.blockedByAutoplay
     })
   )
+
+  if (showMainMenu.value) {
+    audioManager.playMenuIntro()
+  }
 
   gameManager.setPuzzleMoveInterceptor(move => {
     handlePuzzleMovePlayed(move)
@@ -1162,6 +1245,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  if (magicTransitionTimer) clearTimeout(magicTransitionTimer)
   window.removeEventListener('keydown', onKeyDown)
   unsubscribes.forEach(fn => fn())
   gameManager.dispose()
@@ -1373,6 +1457,144 @@ onBeforeUnmount(() => {
 
   .status-text {
     display: none;
+  }
+}
+
+/* ===== TRANSICIONES MÁGICAS ESTILO HARRY POTTER ===== */
+.hogwarts-portal-enter-active {
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.65s ease;
+}
+
+.hogwarts-portal-leave-active {
+  transition: opacity 0.55s cubic-bezier(0.55, 0.06, 0.68, 0.19),
+    transform 0.55s cubic-bezier(0.55, 0.06, 0.68, 0.19),
+    filter 0.55s ease;
+}
+
+.hogwarts-portal-enter-from {
+  opacity: 0;
+  transform: scale(1.06);
+  filter: blur(12px) brightness(1.35);
+}
+
+.hogwarts-portal-leave-to {
+  opacity: 0;
+  transform: scale(0.92);
+  filter: blur(14px) brightness(1.65);
+}
+
+.spell-modal-enter-active,
+.spell-modal-leave-active {
+  transition: opacity 0.32s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), filter 0.32s ease;
+}
+
+.spell-modal-enter-from,
+.spell-modal-leave-to {
+  opacity: 0;
+  transform: scale(0.94) translateY(10px);
+  filter: blur(6px);
+}
+
+/* Velo dorado Lumos Maxima al comenzar el duelo */
+.lumos-transition-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 320;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(
+    circle at center,
+    rgba(254, 243, 199, 0.34) 0%,
+    rgba(217, 119, 6, 0.24) 38%,
+    rgba(4, 7, 18, 0.88) 88%
+  );
+  backdrop-filter: blur(8px);
+}
+
+.lumos-ring {
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  border: 2px solid rgba(253, 224, 130, 0.9);
+  box-shadow:
+    0 0 40px rgba(245, 197, 86, 0.85),
+    inset 0 0 30px rgba(254, 240, 138, 0.55);
+  animation: lumosExpand 0.78s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.lumos-core {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, #fde68a 45%, transparent 75%);
+  box-shadow: 0 0 65px 24px rgba(253, 224, 130, 0.7);
+  animation: lumosFlash 0.78s ease-out forwards;
+}
+
+.lumos-caption {
+  margin-top: 22px;
+  font-family: 'Cinzel Decorative', 'Cinzel', Georgia, serif;
+  font-size: 1.08rem;
+  letter-spacing: 2px;
+  color: #fef3c7;
+  text-shadow: 0 0 18px rgba(245, 158, 11, 0.9);
+  animation: captionFade 0.78s ease-out forwards;
+}
+
+.lumos-veil-enter-active,
+.lumos-veil-leave-active {
+  transition: opacity 0.32s ease;
+}
+
+.lumos-veil-enter-from,
+.lumos-veil-leave-to {
+  opacity: 0;
+}
+
+@keyframes lumosExpand {
+  0% {
+    transform: scale(0.25) rotate(0deg);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(3.2) rotate(90deg);
+    opacity: 0;
+  }
+}
+
+@keyframes lumosFlash {
+  0% {
+    transform: scale(0.4);
+    opacity: 1;
+  }
+  45% {
+    transform: scale(2.2);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(3.4);
+    opacity: 0;
+  }
+}
+
+@keyframes captionFade {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
   }
 }
 </style>

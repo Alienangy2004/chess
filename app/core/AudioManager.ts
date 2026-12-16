@@ -1,5 +1,6 @@
 // app/core/AudioManager.ts
-// Administrador de audio: efectos MP3 reales, síntesis mágica Web Audio API, música ambiental y voz.
+// Administrador de audio: tema MP3 de intro del menú, efectos MP3 reales,
+// síntesis mágica Web Audio API, música ambiental en partida y narrador por voz.
 
 import type { ScenarioId } from '../../shared/chess/types.ts'
 import { SCENARIOS, type SettingsManager } from './SettingsManager.ts'
@@ -17,11 +18,27 @@ export type SfxEvent =
   | 'puzzle_fail'
   | 'achievement'
   | 'ui_click'
+  | 'spell_transition'
+
+export interface MenuIntroState {
+  isPlaying: boolean
+  blockedByAutoplay: boolean
+}
+
+type MenuIntroListener = (state: MenuIntroState) => void
 
 export class AudioManager {
   private settings: SettingsManager
   private audioCtx: AudioContext | null = null
   private sfxElements = new Map<string, HTMLAudioElement>()
+  private menuIntroAudio: HTMLAudioElement | null = null
+  private menuIntroFadeTimer: ReturnType<typeof setInterval> | null = null
+  private menuIntroWanted = false
+  private menuIntroPlaying = false
+  private menuIntroBlocked = false
+  private pendingUnlockHandler: (() => void) | null = null
+  private menuIntroListeners = new Set<MenuIntroListener>()
+
   private musicTimer: ReturnType<typeof setInterval> | null = null
   private musicMasterGain: GainNode | null = null
   private isMusicPlaying = false
@@ -36,8 +53,16 @@ export class AudioManager {
     this.unsubscribeSettings = this.settings.subscribe(cfg => {
       this.currentScenario = cfg.scenario
       this.syncMusicGain()
+      this.syncMenuIntroVolume()
       if (cfg.muted || cfg.musicVolume <= 0.01) {
         this.stopAmbientMusic()
+        if (this.menuIntroAudio && !this.menuIntroAudio.paused) {
+          this.menuIntroAudio.pause()
+          this.menuIntroPlaying = false
+          this.emitMenuIntroState()
+        }
+      } else if (this.menuIntroWanted && this.menuIntroAudio && this.menuIntroAudio.paused) {
+        this.playMenuIntro()
       }
     })
   }
@@ -59,11 +84,181 @@ export class AudioManager {
         // Entorno sin soporte Audio
       }
     }
+
+    try {
+      const intro = new Audio('/sounds/menu-intro.mp3')
+      intro.loop = true
+      intro.preload = 'auto'
+      intro.volume = 0
+      this.menuIntroAudio = intro
+    } catch {
+      this.menuIntroAudio = null
+    }
+  }
+
+  public subscribeMenuIntro(listener: MenuIntroListener): () => void {
+    this.menuIntroListeners.add(listener)
+    listener({
+      isPlaying: this.menuIntroPlaying,
+      blockedByAutoplay: this.menuIntroBlocked
+    })
+    return () => {
+      this.menuIntroListeners.delete(listener)
+    }
+  }
+
+  private emitMenuIntroState(): void {
+    const snap: MenuIntroState = {
+      isPlaying: this.menuIntroPlaying,
+      blockedByAutoplay: this.menuIntroBlocked
+    }
+    for (const fn of this.menuIntroListeners) {
+      fn(snap)
+    }
+  }
+
+  private getTargetMenuIntroVolume(): number {
+    if (this.settings.get('muted')) return 0
+    const master = this.settings.get('masterVolume')
+    const music = this.settings.get('musicVolume')
+    // Garantiza que la música de intro se escuche claramente mientras musicVolume > 0
+    return Math.min(1, Math.max(0, master * Math.min(1, music * 1.45)))
+  }
+
+  private clearMenuIntroFade(): void {
+    if (this.menuIntroFadeTimer) {
+      clearInterval(this.menuIntroFadeTimer)
+      this.menuIntroFadeTimer = null
+    }
+  }
+
+  private detachAutoplayUnlock(): void {
+    if (this.pendingUnlockHandler && typeof window !== 'undefined') {
+      window.removeEventListener('pointerdown', this.pendingUnlockHandler)
+      window.removeEventListener('keydown', this.pendingUnlockHandler)
+      this.pendingUnlockHandler = null
+    }
+  }
+
+  private syncMenuIntroVolume(): void {
+    if (!this.menuIntroAudio || this.menuIntroAudio.paused) return
+    this.clearMenuIntroFade()
+    this.menuIntroAudio.volume = this.getTargetMenuIntroVolume()
+  }
+
+  // Inicia el tema MP3 de intro mientras el jugador está en el menú principal
+  public async playMenuIntro(): Promise<boolean> {
+    this.menuIntroWanted = true
+    // Pausar la música ambiental de partida mientras suena el tema de intro del menú
+    this.stopAmbientMusic()
+
+    if (!this.menuIntroAudio) return false
+    const targetVol = this.getTargetMenuIntroVolume()
+    if (targetVol <= 0.005) {
+      this.menuIntroPlaying = false
+      this.menuIntroBlocked = false
+      this.emitMenuIntroState()
+      return false
+    }
+
+    this.clearMenuIntroFade()
+
+    try {
+      if (this.menuIntroAudio.paused) {
+        this.menuIntroAudio.volume = 0.01
+        await this.menuIntroAudio.play()
+      }
+      this.detachAutoplayUnlock()
+      this.menuIntroPlaying = true
+      this.menuIntroBlocked = false
+      this.emitMenuIntroState()
+
+      // Fade-in suave de 900ms para entrada cinematográfica
+      const steps = 18
+      let step = 0
+      const startVol = this.menuIntroAudio.volume
+      this.menuIntroFadeTimer = setInterval(() => {
+        step++
+        if (!this.menuIntroAudio || !this.menuIntroWanted) {
+          this.clearMenuIntroFade()
+          return
+        }
+        const t = Math.min(1, step / steps)
+        this.menuIntroAudio.volume = Math.min(
+          1,
+          Math.max(0, startVol + (this.getTargetMenuIntroVolume() - startVol) * t)
+        )
+        if (t >= 1) this.clearMenuIntroFade()
+      }, 50)
+
+      return true
+    } catch {
+      // El navegador bloqueó autoplay hasta la primera interacción del usuario
+      this.menuIntroPlaying = false
+      this.menuIntroBlocked = true
+      this.emitMenuIntroState()
+
+      if (typeof window !== 'undefined' && !this.pendingUnlockHandler) {
+        this.pendingUnlockHandler = () => {
+          this.detachAutoplayUnlock()
+          if (this.menuIntroWanted) {
+            this.playMenuIntro()
+          }
+        }
+        window.addEventListener('pointerdown', this.pendingUnlockHandler, { once: true })
+        window.addEventListener('keydown', this.pendingUnlockHandler, { once: true })
+      }
+      return false
+    }
+  }
+
+  // Detiene y reinicia el tema de intro con fade-out suave al comenzar el juego
+  public stopMenuIntro(fadeMs = 600): void {
+    this.menuIntroWanted = false
+    this.menuIntroBlocked = false
+    this.detachAutoplayUnlock()
+    this.clearMenuIntroFade()
+
+    if (!this.menuIntroAudio) {
+      this.menuIntroPlaying = false
+      this.emitMenuIntroState()
+      return
+    }
+
+    const audio = this.menuIntroAudio
+    if (audio.paused || fadeMs <= 0) {
+      audio.pause()
+      audio.currentTime = 0
+      audio.volume = 0
+      this.menuIntroPlaying = false
+      this.emitMenuIntroState()
+      return
+    }
+
+    const startVol = audio.volume
+    const steps = Math.max(4, Math.round(fadeMs / 40))
+    let step = 0
+
+    this.menuIntroFadeTimer = setInterval(() => {
+      step++
+      const ratio = Math.max(0, 1 - step / steps)
+      audio.volume = Math.max(0, startVol * ratio)
+      if (step >= steps) {
+        this.clearMenuIntroFade()
+        audio.pause()
+        audio.currentTime = 0
+        audio.volume = 0
+        this.menuIntroPlaying = false
+        this.emitMenuIntroState()
+      }
+    }, 40)
   }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    const Ctx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
     if (!Ctx) return null
     if (!this.audioCtx) {
       this.audioCtx = new Ctx()
@@ -94,6 +289,7 @@ export class AudioManager {
   }
 
   public unlockAndStartAmbient(): void {
+    if (this.menuIntroWanted) return
     const ctx = this.ensureContext()
     if (!ctx) return
     if (!this.settings.get('muted') && this.settings.get('musicVolume') > 0.01) {
@@ -102,7 +298,7 @@ export class AudioManager {
   }
 
   public startAmbientMusic(): void {
-    if (this.isMusicPlaying || this.settings.get('muted')) return
+    if (this.isMusicPlaying || this.settings.get('muted') || this.menuIntroWanted) return
     const ctx = this.ensureContext()
     if (!ctx || !this.musicMasterGain) return
 
@@ -110,7 +306,9 @@ export class AudioManager {
     this.syncMusicGain()
 
     const playArpeggioNote = () => {
-      if (!this.audioCtx || !this.musicMasterGain || this.settings.get('muted')) return
+      if (!this.audioCtx || !this.musicMasterGain || this.settings.get('muted') || this.menuIntroWanted) {
+        return
+      }
       if (this.audioCtx.state !== 'running') return
       const scenarioCfg = SCENARIOS[this.currentScenario] ?? SCENARIOS.great_hall
       const chord = scenarioCfg.ambientChord
@@ -122,7 +320,6 @@ export class AudioManager {
       const osc = this.audioCtx.createOscillator()
       const gain = this.audioCtx.createGain()
 
-      // Timbre suave tipo celesta/arpa mágica
       osc.type = 'triangle'
       osc.frequency.setValueAtTime(freq * octaveShift, now)
 
@@ -162,7 +359,6 @@ export class AudioManager {
     const vol = this.getEffectiveSfxVolume()
     if (vol <= 0.001) return
 
-    // Usar los archivos MP3 reales del repositorio para eventos principales
     const mp3 = this.sfxElements.get(event)
     if (mp3) {
       try {
@@ -173,7 +369,7 @@ export class AudioManager {
         })
         return
       } catch {
-        // Fallback sintetizado si falla la reproducción
+        // Fallback sintetizado
       }
     }
 
@@ -206,6 +402,14 @@ export class AudioManager {
     }
 
     switch (event) {
+      case 'spell_transition':
+        // Arpegio mágico luminoso tipo celesta/varita al entrar a la partida
+        scheduleNote(493.88, 0, 0.28, 'triangle', 0.24)
+        scheduleNote(659.25, 0.06, 0.3, 'triangle', 0.24)
+        scheduleNote(783.99, 0.12, 0.34, 'sine', 0.22)
+        scheduleNote(987.77, 0.19, 0.42, 'sine', 0.24)
+        scheduleNote(1318.51, 0.27, 0.55, 'sine', 0.18)
+        break
       case 'select':
         scheduleNote(523.25, 0, 0.12, 'triangle', 0.22)
         scheduleNote(659.25, 0.04, 0.14, 'sine', 0.18)
@@ -268,7 +472,7 @@ export class AudioManager {
       utterance.volume = Math.min(1, this.settings.get('masterVolume'))
       window.speechSynthesis.speak(utterance)
     } catch {
-      // Ignorar si SpeechSynthesis no está disponible
+      // Ignorar
     }
   }
 
@@ -283,13 +487,16 @@ export class AudioManager {
   }
 
   public dispose(): void {
+    this.stopMenuIntro(0)
     this.stopAmbientMusic()
     this.cancelSpeech()
     if (this.unsubscribeSettings) {
       this.unsubscribeSettings()
       this.unsubscribeSettings = null
     }
+    this.menuIntroListeners.clear()
     this.sfxElements.clear()
+    this.menuIntroAudio = null
     if (this.audioCtx) {
       this.audioCtx.close().catch(() => {})
       this.audioCtx = null

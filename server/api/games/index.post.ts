@@ -26,12 +26,12 @@ export default defineEventHandler(async event => {
 
   const body = (await readBody(event)) as Record<string, unknown> | null
   if (!body || typeof body !== 'object') {
-    throw createError({ statusCode: 400, statusMessage: 'Datos de partida inválidos.' })
+    throw createError({ statusCode: 400, message: 'Datos de partida inválidos.' })
   }
 
   const resultado = body.resultado
   if (resultado !== 'w' && resultado !== 'b' && resultado !== 'draw') {
-    throw createError({ statusCode: 400, statusMessage: 'Resultado de partida inválido.' })
+    throw createError({ statusCode: 400, message: 'Resultado de partida inválido.' })
   }
 
   const modo = ['bot', 'online', 'local', 'puzzle'].includes(String(body.modo))

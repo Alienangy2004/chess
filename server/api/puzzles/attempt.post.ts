@@ -17,12 +17,12 @@ export default defineEventHandler(async event => {
 
   const body = (await readBody(event)) as Record<string, unknown> | null
   if (!body || typeof body !== 'object' || typeof body.puzzleId !== 'string') {
-    throw createError({ statusCode: 400, statusMessage: 'puzzleId requerido.' })
+    throw createError({ statusCode: 400, message: 'puzzleId requerido.' })
   }
 
   const puzzle = VERIFIED_CHESS_PUZZLES.find(p => p.id === body.puzzleId)
   if (!puzzle) {
-    throw createError({ statusCode: 404, statusMessage: 'Puzzle no encontrado.' })
+    throw createError({ statusCode: 404, message: 'Puzzle no encontrado.' })
   }
 
   // Validación real en servidor si el cliente envía la secuencia de movimientos jugados

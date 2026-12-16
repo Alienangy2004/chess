@@ -22,6 +22,7 @@ test('entorno base: dependencias críticas y activos locales presentes', () => {
     'public/sounds/capture.mp3',
     'public/sounds/check.mp3',
     'public/sounds/gameover.mp3',
+    'public/sounds/menu-intro.mp3',
     'public/stockfish/stockfish-18-lite-single.js',
     'public/stockfish/stockfish-18-lite-single.wasm',
     '.env.example'

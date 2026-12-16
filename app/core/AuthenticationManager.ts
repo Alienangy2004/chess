@@ -107,7 +107,7 @@ export class AuthenticationManager {
       if (!res.ok || data.status !== 'success') {
         return {
           ok: false,
-          message: data.statusMessage || data.message || 'No se pudo completar el registro.'
+          message: data.message || data.statusMessage || 'No se pudo completar el registro.'
         }
       }
       this.setSession(data.usuario, data.token || null)
@@ -129,7 +129,7 @@ export class AuthenticationManager {
       if (!res.ok || data.status !== 'success') {
         return {
           ok: false,
-          message: data.statusMessage || data.message || 'Correo o contraseña incorrectos.'
+          message: data.message || data.statusMessage || 'Correo o contraseña incorrectos.'
         }
       }
       this.setSession(data.usuario, data.token || null)
@@ -160,7 +160,7 @@ export class AuthenticationManager {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        return { ok: false, message: data.statusMessage || 'Error solicitando recuperación.' }
+        return { ok: false, message: data.message || data.statusMessage || 'Error solicitando recuperación.' }
       }
       return {
         ok: data.status === 'success',

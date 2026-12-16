@@ -13,14 +13,14 @@ export default defineEventHandler(async event => {
 
   const body = (await readBody(event)) as Record<string, unknown> | null
   if (!body || typeof body !== 'object') {
-    throw createError({ statusCode: 400, statusMessage: 'Solicitud inválida.' })
+    throw createError({ statusCode: 400, message: 'Solicitud inválida.' })
   }
 
   const connected = await ensureDbConnection()
   if (!connected) {
     throw createError({
       statusCode: 503,
-      statusMessage: 'Base de datos MongoDB no disponible.'
+      message: 'Base de datos MongoDB no disponible.'
     })
   }
 
@@ -29,7 +29,7 @@ export default defineEventHandler(async event => {
     if (body.newPassword.length < 8 || body.newPassword.length > 128) {
       throw createError({
         statusCode: 400,
-        statusMessage: 'La nueva contraseña debe tener al menos 8 caracteres.'
+        message: 'La nueva contraseña debe tener al menos 8 caracteres.'
       })
     }
 
@@ -42,7 +42,7 @@ export default defineEventHandler(async event => {
     if (!user) {
       throw createError({
         statusCode: 400,
-        statusMessage: 'El token de recuperación es inválido o ha expirado.'
+        message: 'El token de recuperación es inválido o ha expirado.'
       })
     }
 
@@ -59,7 +59,7 @@ export default defineEventHandler(async event => {
 
   // Modo 1: solicitar recuperación por correo
   if (typeof body.email !== 'string' || !body.email.includes('@')) {
-    throw createError({ statusCode: 400, statusMessage: 'Ingresa un correo electrónico válido.' })
+    throw createError({ statusCode: 400, message: 'Ingresa un correo electrónico válido.' })
   }
 
   const smtpConfigured = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)

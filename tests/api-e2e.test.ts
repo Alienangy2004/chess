@@ -67,11 +67,13 @@ test('API Nitro E2E (servidor compilado): rutas, seguridad HTTP, NoSQL guard y a
     const statsJson = await statsRes.json()
     assert.ok(statsJson.dailyChallenge?.id)
 
-    // 6. Activos estáticos críticos (GLB optimizado + Stockfish 18 local)
+    // 6. Activos estáticos críticos (GLB optimizado + Stockfish 18 local + música intro del menú)
     const glbRes = await fetch(`${baseUrl}/models/optimized/rey.glb`)
     assert.equal(glbRes.status, 200)
     const sfRes = await fetch(`${baseUrl}/stockfish/stockfish-18-lite-single.js`)
     assert.equal(sfRes.status, 200)
+    const introRes = await fetch(`${baseUrl}/sounds/menu-intro.mp3`)
+    assert.equal(introRes.status, 200)
   } finally {
     proc.kill()
   }

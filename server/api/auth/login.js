@@ -13,7 +13,7 @@ import { enforceRateLimit, setAuthSessionCookie } from '../../utils/session.ts'
 
 export default defineEventHandler(async event => {
   if (event.method !== 'POST') {
-    throw createError({ statusCode: 405, statusMessage: 'Método no permitido.' })
+    throw createError({ statusCode: 405, message: 'Método no permitido.' })
   }
 
   enforceRateLimit(event, 'auth_login', 15, 60_000)
@@ -21,14 +21,14 @@ export default defineEventHandler(async event => {
   const body = await readBody(event)
   const validation = validateLoginInput(body)
   if (!validation.ok || !validation.data) {
-    throw createError({ statusCode: 401, statusMessage: 'Correo o contraseña incorrectos.' })
+    throw createError({ statusCode: 401, message: 'Correo o contraseña incorrectos.' })
   }
 
   const connected = await ensureDbConnection()
   if (!connected) {
     throw createError({
       statusCode: 503,
-      statusMessage: 'Base de datos MongoDB no disponible. Configura MONGODB_URI en .env.'
+      message: 'Base de datos MongoDB no disponible. Configura MONGODB_URI en .env.'
     })
   }
 
@@ -37,12 +37,12 @@ export default defineEventHandler(async event => {
   try {
     const user = await UserModel.findOne({ email }).select('+password')
     if (!user || typeof user.password !== 'string') {
-      throw createError({ statusCode: 401, statusMessage: 'Correo o contraseña incorrectos.' })
+      throw createError({ statusCode: 401, message: 'Correo o contraseña incorrectos.' })
     }
 
     const valid = await verifyPassword(password, user.password)
     if (!valid) {
-      throw createError({ statusCode: 401, statusMessage: 'Correo o contraseña incorrectos.' })
+      throw createError({ statusCode: 401, message: 'Correo o contraseña incorrectos.' })
     }
 
     const token = signSessionToken({ id: String(user._id), username: user.username })
@@ -57,7 +57,7 @@ export default defineEventHandler(async event => {
     if (err && typeof err === 'object' && 'statusCode' in err) throw err
     throw createError({
       statusCode: 500,
-      statusMessage: 'No se pudo verificar la sesión en este momento.'
+      message: 'No se pudo verificar la sesión en este momento.'
     })
   }
 })

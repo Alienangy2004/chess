@@ -7,7 +7,7 @@
 </template>
 
 <style>
-@import url('https://fonts.googleapis.com/css2?family=MedievalSharp&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700;800&family=Crimson+Text:ital,wght@0,400;0,600;1,400&family=MedievalSharp&display=swap');
 
 html, body {
   margin: 0;
@@ -16,6 +16,6 @@ html, body {
   height: 100%;
   background: #020617;
   overflow: hidden;
-  font-family: 'MedievalSharp', system-ui, cursive;
+  font-family: 'Cinzel', 'MedievalSharp', Georgia, serif;
 }
 </style>
