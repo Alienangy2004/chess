@@ -18,27 +18,33 @@
       <span class="corner bl" aria-hidden="true"></span>
       <span class="corner br" aria-hidden="true"></span>
 
-      <!-- Barra superior: Música de Intro + Volver al tablero -->
+      <!-- Barra superior: Música de Intro + Tutorial + Volver al tablero -->
       <div class="top-enchant-bar">
-        <button
-          class="intro-audio-pill"
-          :class="{ playing: menuIntroPlaying, blocked: menuIntroBlocked }"
-          @click="emit('toggle-intro-audio')"
-        >
-          <span v-if="menuIntroPlaying" class="eq-bars" aria-hidden="true">
-            <i></i><i></i><i></i>
-          </span>
-          <span v-else>🎵</span>
-          <span>
-            {{
-              muted
-                ? 'Audio Silenciado (Activar Intro)'
-                : menuIntroPlaying
-                  ? 'Tema Mágico Sonando'
-                  : 'Activar Música de Intro'
-            }}
-          </span>
-        </button>
+        <div class="top-left-pills">
+          <button
+            class="intro-audio-pill"
+            :class="{ playing: menuIntroPlaying, blocked: menuIntroBlocked }"
+            @click="emit('toggle-intro-audio')"
+          >
+            <span v-if="menuIntroPlaying" class="eq-bars" aria-hidden="true">
+              <i></i><i></i><i></i>
+            </span>
+            <span v-else>🎵</span>
+            <span>
+              {{
+                muted
+                  ? 'Audio Silenciado (Activar Intro)'
+                  : menuIntroPlaying
+                    ? 'Tema Mágico Sonando'
+                    : 'Activar Música de Intro'
+              }}
+            </span>
+          </button>
+
+          <button class="intro-audio-pill" @click="emit('open-tutorial')">
+            📖 <span>Ver Tutorial</span>
+          </button>
+        </div>
 
         <button v-if="canResume" class="btn-resume-magic" @click="emit('close')">
           ✦ Volver al Tablero
@@ -263,6 +269,7 @@ const emit = defineEmits<{
   (e: 'open-auth'): void
   (e: 'logout'): void
   (e: 'toggle-intro-audio'): void
+  (e: 'open-tutorial'): void
   (e: 'update-settings', patch: Partial<UserSettings>): void
   (e: 'close'): void
 }>()
@@ -562,6 +569,13 @@ onBeforeUnmount(() => {
   gap: 10px;
   flex-wrap: wrap;
   margin-bottom: 10px;
+}
+
+.top-left-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .intro-audio-pill {

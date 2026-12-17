@@ -26,6 +26,15 @@
       </div>
     </Transition>
 
+    <!-- TUTORIAL INTERACTIVO ANTES DEL MENÚ (SE PUEDE COMPLETAR U OMITIR) -->
+    <Transition name="spell-modal">
+      <TutorialModal
+        v-if="showTutorial"
+        @complete="handleTutorialDismiss"
+        @skip="handleTutorialDismiss"
+      />
+    </Transition>
+
     <!-- MENÚ PRINCIPAL CON TRANSICIÓN MÁGICA -->
     <Transition name="hogwarts-portal">
       <MainMenuModal
@@ -47,6 +56,7 @@
         @open-auth="showAuthModal = true"
         @logout="handleLogout"
         @toggle-intro-audio="handleToggleIntroAudio"
+        @open-tutorial="showTutorial = true"
         @update-settings="applySettingsPatch"
         @close="enterGameWithMagic('Regresando al Tablero Encantado...')"
       />
@@ -345,6 +355,7 @@ const modelLoadProgress = ref(0)
 const engineName = ref(aiManager.getEngineName())
 
 const showMainMenu = ref(true)
+const showTutorial = ref(false)
 const hasStartedAnyMatch = ref(false)
 const showScoresheet = ref(true)
 const showAnalysisPanel = ref(false)
@@ -624,6 +635,19 @@ function enterGameWithMagic(caption: string) {
   audioManager.stopMenuIntro(520)
   triggerMagicTransition(caption)
   showMainMenu.value = false
+}
+
+const TUTORIAL_STORAGE_KEY = 'hp_chess_tutorial_seen_v1'
+
+function handleTutorialDismiss(dontShowAgain: boolean) {
+  showTutorial.value = false
+  if (dontShowAgain && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(TUTORIAL_STORAGE_KEY, '1')
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+  }
 }
 
 function handleToggleIntroAudio() {
@@ -1088,6 +1112,7 @@ function onPointerUp(e: PointerEvent) {
 }
 
 function onKeyDown(e: KeyboardEvent) {
+  if (showTutorial.value) return
   if (
     e.target instanceof HTMLInputElement ||
     e.target instanceof HTMLTextAreaElement ||
@@ -1157,6 +1182,14 @@ onMounted(async () => {
       menuIntroBlocked.value = introState.blockedByAutoplay
     })
   )
+
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      showTutorial.value = window.localStorage.getItem(TUTORIAL_STORAGE_KEY) !== '1'
+    } catch {
+      showTutorial.value = true
+    }
+  }
 
   if (showMainMenu.value) {
     audioManager.playMenuIntro()
