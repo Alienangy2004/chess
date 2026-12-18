@@ -8,8 +8,8 @@ import {
   calculateLevelFromXp,
   DEFAULT_UNLOCKED_SCENARIOS,
   DEFAULT_UNLOCKED_SKINS
-} from '../../shared/chess/elo.ts'
-import type { PieceSkinId, ScenarioId, UserProfile } from '../../shared/chess/types.ts'
+} from '../../shared/chess/elo'
+import type { PieceSkinId, ScenarioId, UserProfile } from '../../shared/chess/types'
 
 export const SESSION_COOKIE_NAME = 'hp_chess_session'
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
@@ -177,12 +177,14 @@ export function sanitizeUserProfile(doc: any): UserProfile {
     mejorRacha: Number(doc.mejorRacha) || 0,
     puzzlesResueltos: Number(doc.puzzlesResueltos) || 0,
     logros,
-    escenariosDesbloqueados: Array.isArray(doc.escenariosDesbloqueados) && doc.escenariosDesbloqueados.length > 0
-      ? (doc.escenariosDesbloqueados as ScenarioId[])
-      : [...DEFAULT_UNLOCKED_SCENARIOS],
-    skinsDesbloqueados: Array.isArray(doc.skinsDesbloqueados) && doc.skinsDesbloqueados.length > 0
-      ? (doc.skinsDesbloqueados as PieceSkinId[])
-      : [...DEFAULT_UNLOCKED_SKINS],
+    escenariosDesbloqueados:
+      Array.isArray(doc.escenariosDesbloqueados) && doc.escenariosDesbloqueados.length > 0
+        ? (doc.escenariosDesbloqueados as ScenarioId[])
+        : [...DEFAULT_UNLOCKED_SCENARIOS],
+    skinsDesbloqueados:
+      Array.isArray(doc.skinsDesbloqueados) && doc.skinsDesbloqueados.length > 0
+        ? (doc.skinsDesbloqueados as PieceSkinId[])
+        : [...DEFAULT_UNLOCKED_SKINS],
     preferencias: doc.preferencias && typeof doc.preferencias === 'object' ? doc.preferencias : {}
   }
 }
