@@ -281,6 +281,8 @@ export interface UserProfile {
   id: string
   username: string
   email?: string
+  authProvider?: 'local' | 'google' | 'both'
+  avatarUrl?: string | null
   elo: number
   xp: number
   nivel: number

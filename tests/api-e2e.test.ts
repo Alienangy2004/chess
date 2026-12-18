@@ -15,7 +15,13 @@ test('API Nitro E2E (servidor compilado): rutas, seguridad HTTP, NoSQL guard y a
   const port = 3199
   const baseUrl = `http://127.0.0.1:${port}`
   const proc = spawn(process.execPath, [serverEntry], {
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', MONGODB_URI: '' },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: '127.0.0.1',
+      MONGODB_URI: '',
+      NUXT_PUBLIC_GOOGLE_CLIENT_ID: ''
+    },
     stdio: ['ignore', 'pipe', 'pipe']
   })
 
@@ -40,6 +46,7 @@ test('API Nitro E2E (servidor compilado): rutas, seguridad HTTP, NoSQL guard y a
     assert.equal(home.status, 200)
     assert.equal(home.headers.get('x-content-type-options'), 'nosniff')
     assert.equal(home.headers.get('x-frame-options'), 'SAMEORIGIN')
+    assert.equal(home.headers.get('cross-origin-opener-policy'), 'same-origin-allow-popups')
     assert.ok((home.headers.get('permissions-policy') || '').includes('camera=(self)'))
 
     // 2. Catálogo real de puzzles verificados
@@ -60,6 +67,26 @@ test('API Nitro E2E (servidor compilado): rutas, seguridad HTTP, NoSQL guard y a
       body: JSON.stringify({ email: { $ne: null }, password: { $gt: '' } })
     })
     assert.equal(nosqlRes.status, 401)
+
+    // 4b. Validación en registro (datos inválidos -> 400), logout limpio (-> 200) y Google sin configurar (-> 503)
+    const badRegRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'a', email: 'invalido', password: '123' })
+    })
+    assert.equal(badRegRes.status, 400)
+
+    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, { method: 'POST' })
+    assert.equal(logoutRes.status, 200)
+    const logoutJson = await logoutRes.json()
+    assert.equal(logoutJson.status, 'success')
+
+    const googleUnconfRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: 'header.payload.signature' })
+    })
+    assert.equal(googleUnconfRes.status, 503)
 
     // 5. Endpoint stats y reto diario disponibles
     const statsRes = await fetch(`${baseUrl}/api/stats`)

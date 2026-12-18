@@ -139,6 +139,31 @@ export class AuthenticationManager {
     }
   }
 
+  public async loginWithGoogle(credential: string): Promise<AuthResponse> {
+    if (typeof credential !== 'string' || credential.trim().length === 0) {
+      return { ok: false, message: 'No se recibió una credencial válida de Google.' }
+    }
+    try {
+      const res = await fetch('/api/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ credential })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data.status !== 'success') {
+        return {
+          ok: false,
+          message: data.message || data.statusMessage || 'No se pudo iniciar sesión con Google.'
+        }
+      }
+      this.setSession(data.usuario, data.token || null)
+      return { ok: true, usuario: data.usuario, message: data.message }
+    } catch {
+      return { ok: false, message: 'Error de red al iniciar sesión con Google.' }
+    }
+  }
+
   public async logout(): Promise<void> {
     try {
       await fetch('/api/auth/logout', {
@@ -147,6 +172,14 @@ export class AuthenticationManager {
       })
     } catch {
       // Limpiar sesión local igualmente
+    }
+    try {
+      const gsi = (window as unknown as {
+        google?: { accounts?: { id?: { disableAutoSelect?: () => void } } }
+      })?.google?.accounts?.id
+      gsi?.disableAutoSelect?.()
+    } catch {
+      // Ignorar si Google Identity Services no está cargado
     }
     this.setSession(null, null)
   }

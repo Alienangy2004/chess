@@ -47,6 +47,9 @@ export default defineEventHandler(async event => {
     }
 
     user.password = await hashPassword(body.newPassword)
+    if (user.googleId) {
+      user.authProvider = 'both'
+    }
     user.resetTokenHash = null
     user.resetTokenExpiresAt = null
     await user.save()

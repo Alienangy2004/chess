@@ -6,6 +6,10 @@ import { requireAuthUser } from '../../utils/session.ts'
 import { getDailyChallenge } from '../../../shared/chess/elo.ts'
 
 export default defineEventHandler(async event => {
+  if (event.method !== 'GET') {
+    throw createError({ statusCode: 405, message: 'Método no permitido.' })
+  }
+
   const user = await requireAuthUser(event)
   return {
     status: 'success',

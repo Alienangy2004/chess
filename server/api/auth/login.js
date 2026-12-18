@@ -36,7 +36,7 @@ export default defineEventHandler(async event => {
 
   try {
     const user = await UserModel.findOne({ email }).select('+password')
-    if (!user || typeof user.password !== 'string') {
+    if (!user || typeof user.password !== 'string' || user.password.length === 0) {
       throw createError({ statusCode: 401, message: 'Correo o contraseña incorrectos.' })
     }
 
@@ -55,6 +55,7 @@ export default defineEventHandler(async event => {
     }
   } catch (err) {
     if (err && typeof err === 'object' && 'statusCode' in err) throw err
+    console.error('[auth/login] Error interno:', err instanceof Error ? err.message : 'Error desconocido')
     throw createError({
       statusCode: 500,
       message: 'No se pudo verificar la sesión en este momento.'

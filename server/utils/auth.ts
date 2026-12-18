@@ -15,8 +15,47 @@ export const SESSION_COOKIE_NAME = 'hp_chess_session'
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const USERNAME_REGEX = /^[a-zA-Z0-9_áéíóúÁÉÍÓÚñÑ-]{3,24}$/
 
-export function getJwtSecret(): string {
-  const secret = process.env.JWT_SECRET
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase()
+}
+
+export function isValidEmail(email: string): boolean {
+  const normalized = normalizeEmail(email)
+  return normalized.length <= 120 && EMAIL_REGEX.test(normalized)
+}
+
+export function isValidUsername(username: string): boolean {
+  return USERNAME_REGEX.test(username.trim())
+}
+
+function sanitizeUsernameCandidate(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-zA-Z0-9_áéíóúÁÉÍÓÚñÑ-]/g, '')
+    .replace(/_+/g, '_')
+    .replace(/^[_-]+|[_-]+$/g, '')
+    .slice(0, 19)
+}
+
+export function buildGoogleUsernameBase(name?: string, email?: string): string {
+  const candidates = [
+    typeof name === 'string' ? name : '',
+    typeof email === 'string' ? email.split('@')[0] || '' : ''
+  ]
+
+  for (const raw of candidates) {
+    const cleaned = sanitizeUsernameCandidate(raw)
+    if (cleaned.length >= 3 && USERNAME_REGEX.test(cleaned)) {
+      return cleaned
+    }
+  }
+
+  return 'Mago'
+}
+
+export function getJwtSecret(explicitSecret?: string): string {
+  const secret = (explicitSecret ?? process.env.JWT_SECRET ?? '').trim()
   if (!secret || secret.length < 16) {
     throw new Error('JWT_SECRET no está configurado de forma segura en el servidor.')
   }
@@ -124,6 +163,9 @@ export function sanitizeUserProfile(doc: any): UserProfile {
     id: String(doc._id),
     username: String(doc.username),
     email: typeof doc.email === 'string' ? doc.email : undefined,
+    authProvider:
+      doc.authProvider === 'google' || doc.authProvider === 'both' ? doc.authProvider : 'local',
+    avatarUrl: typeof doc.avatarUrl === 'string' ? doc.avatarUrl : null,
     elo: Number(doc.elo) || 1200,
     xp,
     nivel: levelInfo.nivel,

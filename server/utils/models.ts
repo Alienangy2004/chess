@@ -41,8 +41,32 @@ const UserSchema = new mongoose.Schema(
     },
     password: {
       type: String,
-      required: true,
+      required(this: { isNew?: boolean; googleId?: string; authProvider?: string }) {
+        return Boolean(
+          this.isNew && !this.googleId && (!this.authProvider || this.authProvider === 'local')
+        )
+      },
+      default: undefined,
       select: false
+    },
+    googleId: {
+      type: String,
+      trim: true,
+      default: undefined
+    },
+    authProvider: {
+      type: String,
+      enum: ['local', 'google', 'both'],
+      default: 'local'
+    },
+    emailVerified: {
+      type: Boolean,
+      default: false
+    },
+    avatarUrl: {
+      type: String,
+      default: null,
+      maxlength: 500
     },
     elo: { type: Number, default: 1200 },
     xp: { type: Number, default: 0 },
@@ -75,6 +99,14 @@ const UserSchema = new mongoose.Schema(
     resetTokenExpiresAt: { type: Date, default: null, select: false }
   },
   { collection: 'usuarios', timestamps: true, strict: true }
+)
+
+UserSchema.index(
+  { googleId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { googleId: { $type: 'string' } }
+  }
 )
 
 const MoveEntrySchema = new mongoose.Schema(

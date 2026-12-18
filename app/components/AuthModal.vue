@@ -83,14 +83,63 @@
           }}
         </button>
       </form>
+
+      <div
+        v-if="activeTab !== 'recover' && hasGoogleClientId"
+        class="google-auth-section"
+        :class="{ 'is-loading': loading }"
+      >
+        <div class="auth-divider">
+          <span>o continúa con</span>
+        </div>
+        <div ref="googleButtonRef" class="google-btn-host" />
+        <p v-if="googleError" class="google-fallback-note">
+          {{ googleError }}
+        </p>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AuthenticationManager } from '../core/AuthenticationManager'
 import type { UserProfile } from '../../shared/chess/types'
+
+interface GoogleCredentialResponse {
+  credential?: string
+}
+
+interface GoogleIdentityApi {
+  initialize: (config: {
+    client_id: string
+    callback: (response: GoogleCredentialResponse) => void
+    auto_select?: boolean
+    cancel_on_tap_outside?: boolean
+  }) => void
+  renderButton: (
+    parent: HTMLElement,
+    options: {
+      type?: 'standard' | 'icon'
+      theme?: 'outline' | 'filled_blue' | 'filled_black'
+      size?: 'large' | 'medium' | 'small'
+      text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin'
+      shape?: 'rectangular' | 'pill' | 'circle' | 'square'
+      logo_alignment?: 'left' | 'center'
+      width?: number
+    }
+  ) => void
+}
+
+type GoogleWindow = Window & {
+  google?: {
+    accounts?: {
+      id?: GoogleIdentityApi
+    }
+  }
+}
+
+const GOOGLE_GSI_SCRIPT_SRC = 'https://accounts.google.com/gsi/client'
 
 const props = defineProps<{
   authManager: AuthenticationManager
@@ -101,6 +150,12 @@ const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
+const runtimeConfig = useRuntimeConfig()
+const googleClientId = computed(() =>
+  String(runtimeConfig.public?.googleClientId || '').trim()
+)
+const hasGoogleClientId = computed(() => googleClientId.value.length > 0)
+
 const activeTab = ref<'login' | 'register' | 'recover'>('login')
 const username = ref('')
 const email = ref('')
@@ -108,6 +163,148 @@ const password = ref('')
 const statusMessage = ref('')
 const statusType = ref<'error' | 'success' | 'info'>('info')
 const loading = ref(false)
+const googleButtonRef = ref<HTMLDivElement | null>(null)
+const googleError = ref('')
+let isUnmounted = false
+let googleInitializedForClient = ''
+
+function getGoogleIdApi(): GoogleIdentityApi | null {
+  if (typeof window === 'undefined') return null
+  return (window as GoogleWindow).google?.accounts?.id ?? null
+}
+
+function loadGoogleIdentityScript(): Promise<GoogleIdentityApi> {
+  const existingApi = getGoogleIdApi()
+  if (existingApi) return Promise.resolve(existingApi)
+
+  return new Promise((resolve, reject) => {
+    if (typeof document === 'undefined') {
+      reject(new Error('DOM no disponible'))
+      return
+    }
+
+    const handleLoaded = () => {
+      const api = getGoogleIdApi()
+      if (api) resolve(api)
+      else reject(new Error('Google Identity Services no se inicializó.'))
+    }
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      `script[src="${GOOGLE_GSI_SCRIPT_SRC}"]`
+    )
+    if (existingScript) {
+      if (existingScript.dataset.loaded === 'true') {
+        handleLoaded()
+        return
+      }
+      existingScript.addEventListener('load', handleLoaded, { once: true })
+      existingScript.addEventListener(
+        'error',
+        () => reject(new Error('No se pudo cargar el script de Google.')),
+        { once: true }
+      )
+      return
+    }
+
+    const script = document.createElement('script')
+    script.src = GOOGLE_GSI_SCRIPT_SRC
+    script.async = true
+    script.defer = true
+    script.addEventListener(
+      'load',
+      () => {
+        script.dataset.loaded = 'true'
+        handleLoaded()
+      },
+      { once: true }
+    )
+    script.addEventListener(
+      'error',
+      () => reject(new Error('No se pudo cargar el script de Google.')),
+      { once: true }
+    )
+    document.head.appendChild(script)
+  })
+}
+
+async function handleGoogleCredential(response: GoogleCredentialResponse) {
+  if (isUnmounted || loading.value) return
+  if (!response?.credential) {
+    statusType.value = 'error'
+    statusMessage.value = 'No se recibió la credencial de Google.'
+    return
+  }
+
+  statusMessage.value = ''
+  loading.value = true
+
+  try {
+    const res = await props.authManager.loginWithGoogle(response.credential)
+    if (res.ok && res.usuario) {
+      emit('auth-success', res.usuario)
+      emit('close')
+    } else {
+      statusType.value = 'error'
+      statusMessage.value = res.message || 'No se pudo iniciar sesión con Google.'
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
+async function renderGoogleButton() {
+  if (isUnmounted || !hasGoogleClientId.value || activeTab.value === 'recover') return
+  await nextTick()
+  const host = googleButtonRef.value
+  if (!host || isUnmounted) return
+
+  googleError.value = ''
+  try {
+    const gsi = await loadGoogleIdentityScript()
+    if (isUnmounted || !googleButtonRef.value) return
+
+    if (googleInitializedForClient !== googleClientId.value) {
+      gsi.initialize({
+        client_id: googleClientId.value,
+        callback: handleGoogleCredential,
+        auto_select: false,
+        cancel_on_tap_outside: true
+      })
+      googleInitializedForClient = googleClientId.value
+    }
+
+    const container = googleButtonRef.value
+    container.replaceChildren()
+    const measuredWidth = Math.floor(container.parentElement?.clientWidth || 340)
+    const buttonWidth = Math.min(368, Math.max(240, measuredWidth))
+
+    gsi.renderButton(container, {
+      type: 'standard',
+      theme: 'filled_black',
+      size: 'large',
+      text: activeTab.value === 'register' ? 'signup_with' : 'signin_with',
+      shape: 'rectangular',
+      logo_alignment: 'left',
+      width: buttonWidth
+    })
+  } catch {
+    if (!isUnmounted) {
+      googleError.value = 'El acceso con Google no está disponible en este momento.'
+    }
+  }
+}
+
+onMounted(() => {
+  void renderGoogleButton()
+})
+
+onBeforeUnmount(() => {
+  isUnmounted = true
+})
+
+watch([activeTab, googleClientId], () => {
+  void renderGoogleButton()
+})
 
 function switchTab(tab: 'login' | 'register' | 'recover') {
   activeTab.value = tab
@@ -296,6 +493,49 @@ async function submitForm() {
 .btn-primary:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.google-auth-section {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: opacity 0.2s ease;
+}
+
+.google-auth-section.is-loading {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #94a3b8;
+  font-size: 0.78rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(148, 163, 184, 0.28);
+}
+
+.google-btn-host {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.google-fallback-note {
+  margin: 0;
+  text-align: center;
+  font-size: 0.78rem;
+  color: #94a3b8;
 }
 
 .animate-pop {

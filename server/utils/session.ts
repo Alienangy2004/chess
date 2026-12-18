@@ -30,18 +30,24 @@ export function enforceRateLimit(
   }
 }
 
+function getSessionCookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure: process.env.NODE_ENV === 'production',
+    path: '/'
+  }
+}
+
 export function setAuthSessionCookie(event: H3Event, token: string): void {
   setCookie(event, SESSION_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
+    ...getSessionCookieOptions(),
     maxAge: 60 * 60 * 24 * 7
   })
 }
 
 export function clearAuthSessionCookie(event: H3Event): void {
-  deleteCookie(event, SESSION_COOKIE_NAME, { path: '/' })
+  deleteCookie(event, SESSION_COOKIE_NAME, getSessionCookieOptions())
 }
 
 export function extractTokenFromEvent(event: H3Event): string | null {

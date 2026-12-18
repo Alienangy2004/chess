@@ -50,7 +50,8 @@ export default defineEventHandler(async event => {
     const created = await UserModel.create({
       username,
       email,
-      password: hashedPassword
+      password: hashedPassword,
+      authProvider: 'local'
     })
 
     const token = signSessionToken({ id: String(created._id), username: created.username })
@@ -64,6 +65,13 @@ export default defineEventHandler(async event => {
     }
   } catch (err) {
     if (err && typeof err === 'object' && 'statusCode' in err) throw err
+    if (err && typeof err === 'object' && err.code === 11000) {
+      throw createError({
+        statusCode: 409,
+        message: 'El nombre de usuario o el correo electrónico ya están registrados.'
+      })
+    }
+    console.error('[auth/register] Error interno:', err instanceof Error ? err.message : 'Error desconocido')
     throw createError({
       statusCode: 500,
       message: 'No se pudo completar el registro en este momento.'
